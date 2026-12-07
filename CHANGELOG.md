@@ -6,6 +6,15 @@ All notable changes to Freehand are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-07
+
+### Added
+- The web interface and desktop app can sign in with a Claude Pro/Max subscription, at parity with the ChatGPT
+  sign-in: a "Use your Claude Pro/Max plan" option opens claude.ai and takes the code it shows back, and a
+  signed-in Claude connection needs no API key. Previously this sign-in was reachable only from the command line
+  (`freehand login claude`): the settings validator rejected the Claude connection the page already offered with
+  "Unknown authentication method", and a `freehand login claude` prompt opened the ChatGPT sign-in instead (#3).
+
 ### Fixed
 - Undo and rewind no longer overwrite changes you made after the agent's turn. They take back only the lines the
   agent changed and keep yours, also when you edited a file between two of the turns being rewound (#197). Where you
