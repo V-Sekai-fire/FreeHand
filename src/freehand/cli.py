@@ -247,9 +247,32 @@ def login_copilot(args: argparse.Namespace) -> int:
     return 0
 
 
+def login_claude(args: argparse.Namespace) -> int:
+    """Sign in with a Claude Pro/Max subscription (browser PKCE). Freehand's Claude calls then draw on the plan."""
+    store = auth.Store()
+    try:
+        auth.anthropic_login(store, open_browser=(lambda url: None) if args.no_browser else None, notify=print)
+    except auth.AuthError as exc:
+        print(f"Claude sign-in failed: {exc}", file=sys.stderr)
+        return 1
+    print("Signed in with your Claude Pro/Max subscription; its token is saved in "
+          f"{store.path} (only your account can read it).")
+    if args.default:
+        from freehand import session
+        dropped = session.set_default_provider(providers.ANTHROPIC, {"auth": "claude"})
+        print("New sessions use Claude (Anthropic Messages)" + (f" (removed the previous provider's "
+              f"{', '.join(dropped)} from {session.settings_path()})." if dropped else "."))
+    else:
+        print("Make it the provider of new sessions with `freehand login claude --default`, or pick "
+              '"Claude Pro/Max sign-in" in Settings.')
+    return 0
+
+
 def cmd_login(args: argparse.Namespace) -> int:
     if args.service == "copilot" and not args.key_env:
         return login_copilot(args)
+    if args.service == "claude" and not args.key_env:
+        return login_claude(args)
     if args.service in GOOGLE_SERVICES and not args.key_env:
         return login_google(args)
     target = key_target(args)
@@ -294,6 +317,10 @@ def cmd_logout(args: argparse.Namespace) -> int:
             print("Another credential source remains active; check COPILOT_GITHUB_TOKEN, GH_TOKEN and gh auth.")
         print("To revoke authorization, use GitHub Settings > Applications > Authorized OAuth Apps.")
         return 0
+    if args.service == "claude" and not args.key_env:
+        print("Removed the Claude Pro/Max sign-in." if auth.anthropic_logout(auth.Store())
+              else "Not signed in with Claude Pro/Max.")
+        return 0
     store = auth.Store()
     target = key_target(args)
     if target:
@@ -329,6 +356,11 @@ def cmd_status(args: argparse.Namespace) -> int:
         print(f"Access token: {'valid for %d min' % (left // 60) if left > 0 else 'expired'} (refreshed automatically)")
     else:
         print("Not signed in with ChatGPT (`freehand login`).")
+    if store.has_anthropic_login():
+        rec = store.anthropic_plan()
+        left = float(rec.get("expires_at") or 0) - time.time()
+        print("Signed in with Claude Pro/Max (access token "
+              f"{'valid for %d min' % (left // 60) if left > 0 else 'expired'}, refreshed automatically)")
     saved = store.api_keys()
     names = sorted({v[2] for v in KEY_SERVICES.values()} | set(saved))
     found = [(n, "environment" if os.environ.get(n) else "saved") for n in names if os.environ.get(n) or n in saved]
@@ -344,7 +376,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     print(f"Provider of new sessions: {settings.get('provider') or providers.RESPONSES}"
           + (" (through the gateway in config.json)" if session.gateway() else ""))
     print(f"Credentials: {store.path}")
-    return 0 if signed_in or found or copilot_ready else 1
+    return 0 if signed_in or found or copilot_ready or store.has_anthropic_login() else 1
 
 
 def cmd_models(args: argparse.Namespace) -> int:
@@ -1199,12 +1231,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--api-base", help="API base URL, e.g. https://openrouter.ai/api/v1 for --provider openai-chat")
     parser.add_argument("--api-key-env", help="environment variable that holds the API key")
     sub = parser.add_subparsers(dest="command")
-    p = sub.add_parser("login", help="Continue with ChatGPT (your ChatGPT plan), or save an API key: "
-                                     "`login openai`, `login anthropic`, or sign in with `login copilot`")
-    p.add_argument("service", nargs="?", default="chatgpt", choices=["chatgpt", "copilot", *KEY_SERVICES,
+    p = sub.add_parser("login", help="Continue with ChatGPT (your ChatGPT plan) or Claude (`login claude`), or save "
+                                     "an API key: `login openai`, `login anthropic`, or sign in with `login copilot`")
+    p.add_argument("service", nargs="?", default="chatgpt", choices=["chatgpt", "claude", "copilot", *KEY_SERVICES,
                                                                      *GOOGLE_SERVICES],
-                   help="chatgpt (the default) signs in through the browser; openai and anthropic ask for an API key; "
-                        "vertex and vertex-claude use the Google Cloud sign-in")
+                   help="chatgpt (the default) signs in through the browser; claude uses a Claude Pro/Max "
+                        "subscription; openai and anthropic ask for an API key; vertex and vertex-claude use the "
+                        "Google Cloud sign-in")
     p.add_argument("--key-env", metavar="NAME", help="save a key under this variable's name instead, for a gateway "
                    'or another service that config.json names with "api_key_env"')
     p.add_argument("--default", action="store_true", help="make this the provider of new sessions")
@@ -1216,8 +1249,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--port", type=int, default=auth.DEFAULT_PORT, help="local callback port (default 1455)")
     p.add_argument("--no-browser", action="store_true", help="print the sign-in link instead of opening a browser")
     p.set_defaults(func=cmd_login)
-    p = sub.add_parser("logout", help="revoke and remove the ChatGPT sign-in, or remove a saved API key")
-    p.add_argument("service", nargs="?", default="chatgpt", choices=["chatgpt", "copilot", *KEY_SERVICES])
+    p = sub.add_parser("logout", help="revoke and remove the ChatGPT or Claude sign-in, or remove a saved API key")
+    p.add_argument("service", nargs="?", default="chatgpt", choices=["chatgpt", "claude", "copilot", *KEY_SERVICES])
     p.add_argument("--key-env", metavar="NAME", help="remove the key saved under this variable's name")
     p.set_defaults(func=cmd_logout)
     sub.add_parser("status", help="show the sign-in and which API keys are there").set_defaults(func=cmd_status)

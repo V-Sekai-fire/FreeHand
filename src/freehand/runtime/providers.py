@@ -1126,8 +1126,23 @@ NO_ADAPTIVE_THINKING = ("claude-haiku-4-5", "claude-sonnet-4-5", "claude-opus-4-
 VERTEX = re.compile(r"(?P<root>https?://[^/]+/v1)/projects/(?P<project>[^/]+)/locations/(?P<location>[^/]+)/?")
 
 
+# A Claude Pro/Max subscription token is only honoured for the Claude Code identity: the OAuth beta header and a
+# system prompt that begins with this line. (Freehand has one bash tool and no session_search or memory tool, so
+# the OAuth billing-classifier tool-name aliases other Claude Code ports carry are not needed here.)
+CLAUDE_CODE_SYSTEM_PREFIX = "You are Claude Code, Anthropic's official CLI for Claude."
+CLAUDE_OAUTH_BETA = "oauth-2025-04-20,claude-code-20250219"
+
+
+def claude_code_system(prompt: str) -> list[dict[str, Any]]:
+    """The system prompt for a Claude subscription call: the Claude Code identity first, Freehand's own prompt after."""
+    blocks = [{"type": "text", "text": CLAUDE_CODE_SYSTEM_PREFIX}]
+    if prompt:
+        blocks.append({"type": "text", "text": prompt})
+    return blocks
+
+
 def anthropic_client(api_key: str, base_url: str, max_retries: int = 0, timeout: float = 300,
-                     google: bool = False) -> Any:
+                     google: bool = False, oauth: bool = False) -> Any:
     """An SDK client. Loopback addresses (a local gateway, a test double) never go through a proxy: the SDK mounts the
     system proxy for every host, and unlike urllib it ignores the macOS proxy exception list, so 127.0.0.1 would be
     sent to the proxy. A mount of None is httpx's own "no proxy" rule (the same one NO_PROXY produces).
@@ -1147,6 +1162,10 @@ def anthropic_client(api_key: str, base_url: str, max_retries: int = 0, timeout:
     if vertex:
         return anthropic.AnthropicVertex(access_token=api_key, project_id=vertex["project"],
                                          region=vertex["location"], **{**kwargs, "base_url": vertex["root"]})
+    if oauth:
+        # A subscription token authenticates as a Bearer token (auth_token), never as x-api-key, and the Messages
+        # API only bills it to the plan with the OAuth beta header.
+        return anthropic.Anthropic(auth_token=api_key, default_headers={"anthropic-beta": CLAUDE_OAUTH_BETA}, **kwargs)
     return anthropic.Anthropic(api_key=api_key, **kwargs)
 
 
@@ -1421,9 +1440,13 @@ class Anthropic:
         if not token:
             raise HTTPStatusError(401, json.dumps({"error": {"type": "authentication_error", "message":
                                                              f"set {agent.cfg.get('api_key_env') or self.api_key_env}"}}))
+        oauth = kind == "claude"
         client = anthropic_client(token, str(agent.cfg.get("api_base") or self.api_base),
-                                  timeout=response_timeout(agent), google=agent.cfg.get("auth") == "google")
+                                  timeout=response_timeout(agent), google=agent.cfg.get("auth") == "google",
+                                  oauth=oauth)
         params = self.params(agent)
+        if oauth:
+            params["system"] = claude_code_system(agent.prompt)
         points = self.cache_points(agent.request_ends, params["messages"])
         agent.sending(params, "messages", points)  # the SDK's own serialization may differ from json.dumps(params)
         wire = {**params, "messages": mark_cache_points(params["messages"], points)} if points else params

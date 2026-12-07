@@ -99,6 +99,9 @@ def credential(config: dict) -> dict:
     if mode == "google":                                    # Vertex AI: the Google Cloud sign-in, never a saved key
         ready = auth.google_problem() is None
         return {"source": "sign-in" if ready else "", "variable": "", "ready": ready, "saved": False}
+    if mode == "claude":                                    # Claude Pro/Max: the browser sign-in, never a saved key
+        ready = auth.Store().has_anthropic_login()
+        return {"source": "sign-in" if ready else "", "variable": "", "ready": ready, "saved": False}
     env = (config.get("gateway") or {}).get("api_key_env") or config.get("api_key_env") or prov.api_key_env
     source = ""
     if mode == "none":
@@ -145,6 +148,8 @@ def overview() -> dict:
         {"id": "copilot", "name": "GitHub Copilot", "config": {"provider": providers.COPILOT, "auth": "auto"}},
         {"id": "chatgpt", "name": "ChatGPT sign-in", "config": {"provider": providers.RESPONSES,
          "auth": "chatgpt"}},
+        {"id": "claude", "name": "Claude Pro/Max sign-in", "config": {"provider": providers.ANTHROPIC,
+         "auth": "claude"}},
         {"id": "ollama", "name": "Ollama (local)", "config": {"provider": providers.CHAT,
          "api_base": "http://localhost:11434/v1", "auth": "none"}},
         {"id": "lmstudio", "name": "LM Studio (local)", "config": {"provider": providers.CHAT,
@@ -160,8 +165,13 @@ def validate(config: Any) -> dict:
     validate_advanced(config)
     config = {k: deepcopy(v) for k, v in config.items() if v is not None}
     config.setdefault("provider", providers.RESPONSES)
-    require(config.get("auth") != "none" or config["provider"] != providers.ANTHROPIC,
-            "Anthropic Messages currently requires an API key; use an API-key connection.")
+    require(config["provider"] != providers.ANTHROPIC or config.get("auth") != "none",
+            "Anthropic Messages requires an API key or the Claude Pro/Max sign-in (auth \"none\" is not allowed).")
+    if config.get("auth") == "claude":
+        require(config["provider"] == providers.ANTHROPIC and not config.get("gateway")
+                and (config.get("api_base") or providers.Anthropic.api_base).rstrip("/")
+                == providers.Anthropic.api_base.rstrip("/"),
+                "The Claude Pro/Max sign-in is for the Anthropic Messages API at api.anthropic.com.")
     if config["provider"] == providers.COPILOT:
         require(config.get("auth") in (None, "auto") and not config.get("gateway")
                 and not config.get("request_extra") and not config.get("max_output_tokens")

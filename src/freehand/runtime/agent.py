@@ -230,9 +230,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "api_base": "OpenAI-compatible Responses API base URL including the version; POST {api_base}/responses",
         "provider": "openai-responses | anthropic | openai-chat: the API, and the native format of transcript.json",
         "api_key_env": "environment variable holding the API key; unset = no key (e.g. behind a proxy)",
-        "auth": "auto | chatgpt | api_key | google | none: auto uses the ChatGPT sign-in (`freehand login`) when there "
-                "is one, otherwise the API key from api_key_env, otherwise no Authorization header; google sends an "
-                "access token from the Google Cloud sign-in (Vertex AI)",
+        "auth": "auto | chatgpt | claude | api_key | google | none: auto uses the ChatGPT sign-in (`freehand login`) when there "
+                "is one, otherwise the API key from api_key_env, otherwise no Authorization header; claude uses the "
+                "Claude Pro/Max sign-in (`freehand login claude`) for the Anthropic Messages provider; google sends "
+                "an access token from the Google Cloud sign-in (Vertex AI)",
         "stream": "stream responses as server-sent events; always on with a ChatGPT sign-in, which requires it",
         "prompt_cache_key": "send the session ID as prompt_cache_key and as the session_id header, so the provider routes "
                             "every turn of the session to the same prompt cache",
@@ -698,6 +699,18 @@ def plan_signs(cfg: dict[str, Any]) -> bool:
     return _auth.Store().has_login()
 
 
+def claude_plan_signs(cfg: dict[str, Any]) -> bool:
+    """Whether the Claude Pro/Max sign-in (`freehand login claude`) signs this config's calls: the Anthropic
+    Messages provider with auth "claude" on Anthropic's own address. A gateway or a custom api_base never gets the
+    person's subscription token."""
+    if str(cfg.get("provider") or _providers.RESPONSES) != _providers.ANTHROPIC:
+        return False
+    if str(cfg.get("auth") or "auto") != "claude" or cfg.get("gateway"):
+        return False
+    default = _providers.get(_providers.ANTHROPIC)
+    return str(cfg.get("api_base") or default.api_base).rstrip("/") == default.api_base.rstrip("/")
+
+
 class Agent:
     # Session metadata can retain an older version after an upgrade.
     user_agent = f"freehand/{VERSION}"
@@ -1097,6 +1110,8 @@ class Agent:
             return _auth.google_token(force_refresh), "google"
         if plan_signs(self.cfg):
             return _auth.Store().access_token(force_refresh), "chatgpt"
+        if claude_plan_signs(self.cfg):
+            return _auth.Store().anthropic_access_token(force_refresh), "claude"
         if mode in ("auto", "api_key"):
             key = _providers.api_key(self.cfg.get("api_key_env") or self.provider.api_key_env)
             if key:
@@ -1212,7 +1227,7 @@ class Agent:
         detail = error_detail(exc.body) if exc.status else exc.body
         # a sentence ends with a full stop, unless it ends with a link, which the stop would break when clicked
         detail = detail if detail.endswith((".", "!", "?")) or re.search(r"https?://\S+$", detail) else detail + "."
-        chatgpt = self.meta.get("auth") == "chatgpt"
+        plan = self.meta.get("auth") in ("chatgpt", "claude")
         env = self.cfg.get("api_key_env") or self.provider.api_key_env
         retried = f", still after retrying for {exc.retried_s:.0f}s" if exc.retried_s else ""
         status = exc.status
@@ -1221,9 +1236,12 @@ class Agent:
         if status == 401 and self.provider.name == _providers.COPILOT:
             return "GitHub Copilot sign-in was not accepted. Run `freehand login copilot` to sign in again."
         if status == 401:
-            fix = (f"Run {self.login_hint} to sign in again." if chatgpt else
+            hint = "`freehand login claude`" if self.meta.get("auth") == "claude" else self.login_hint
+            fix = (f"Run {hint} to sign in again." if plan else
                    f"Check the key in ${env}, or save a new one with {self.login_hint}.")
-            return f"{host} did not accept the {'ChatGPT sign-in' if chatgpt else 'API key'} (HTTP 401): {detail} {fix}"
+            label = {"chatgpt": "ChatGPT sign-in", "claude": "Claude Pro/Max sign-in"}.get(
+                self.meta.get("auth"), "API key")
+            return f"{host} did not accept the {label} (HTTP 401): {detail} {fix}"
         if status == 402 or exc.code == "insufficient_quota":
             return f"{host} says the account has no credit or quota left (HTTP {status}): {detail}"
         if status == 403:
@@ -1275,7 +1293,7 @@ class Agent:
             except _providers.HTTPStatusError as exc:
                 self._check_cancel()
                 last = ModelError(exc.status, exc.body)
-                if exc.status == 401 and kind in ("chatgpt", "google") and not refreshed:
+                if exc.status == 401 and kind in ("chatgpt", "google", "claude") and not refreshed:
                     refreshed = force_refresh = True
                     continue
                 if last.code in NON_RETRYABLE_CODES:
