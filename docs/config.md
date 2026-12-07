@@ -387,7 +387,8 @@ numbers and usage totals remain cumulative. `max_cost_usd` still limits the tota
 
 An entry of `mcp_servers` is `{"command": "...", "args": [...], "env": {...}}` for a server started as a process,
 or `{"url": "...", "headers": {...}}` for one over HTTP. `${NAME}` in `env` and `headers` values is read from the
-environment at each call.
+environment at each call. A URL server's OAuth tokens (`freehand mcp login NAME`) are kept apart, in
+`~/.freehand/mcp-auth.json`; `"auth": "none"` in its entry stops them being sent.
 
 ## There is no project configuration
 

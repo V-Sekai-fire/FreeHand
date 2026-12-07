@@ -859,6 +859,8 @@ def cmd_mcp(args: argparse.Namespace) -> int:
     if action == "list":
         for name, spec in known.items():
             tag = " (persistent)" if spec.get("persistent") else ""
+            if spec.get("url") and "_acp_socket" not in spec and mcp.mcp_oauth.signed_in(str(spec["url"])):
+                tag += " (signed in)"
             label = "ACP session server" if "_acp_socket" in spec else mcp.describe(spec)
             print(f"{name}  {label}{tag}")
         if not known:
@@ -900,6 +902,28 @@ def cmd_mcp(args: argparse.Namespace) -> int:
         return 2
     if action == "_daemon":
         return mcp.serve_daemon(args.server, spec)
+    if action in ("login", "logout"):
+        if not spec.get("url") or "_acp_socket" in spec:
+            print(f"{args.server} is started as a command; only a server reached by URL signs in.", file=sys.stderr)
+            return 2
+        url = str(spec["url"])
+        if action == "logout":
+            print(f"Signed out of {args.server}." if mcp.mcp_oauth.logout(url) else
+                  f"{args.server} was not signed in.")
+            return 0
+        if args.client_secret and not args.client_id:
+            print("--client-secret goes with --client-id.", file=sys.stderr)
+            return 2
+        import webbrowser
+        try:
+            mcp.mcp_oauth.login(url, client_id=args.client_id, client_secret=args.client_secret, scope=args.scope,
+                                open_browser=None if args.no_browser else webbrowser.open,
+                                notify=lambda text: print(text, flush=True), wait_s=args.wait)
+        except mcp.mcp_oauth.OAuthError as exc:
+            print(f"{args.server}: {exc}", file=sys.stderr)
+            return 1
+        print(f"Signed in to {args.server}. `freehand mcp tools {args.server}` lists its tools.")
+        return 0
     try:
         if action == "call":
             text = sys.stdin.read() if args.arguments == "-" else args.arguments
@@ -1292,6 +1316,15 @@ def main(argv: list[str] | None = None) -> int:
                    help="keep a stdio server running in the background across calls (idle timeout 5 min)")
     a.add_argument("argv", nargs="*", metavar="COMMAND", help="after `--`: the command that starts the server")
     m.add_parser("remove", help="remove a server").add_argument("server", metavar="NAME")
+    li = m.add_parser("login", help="sign in to a URL server with OAuth in the browser; tokens are kept and refreshed")
+    li.add_argument("server", metavar="NAME")
+    li.add_argument("--no-browser", action="store_true", help="only print the sign-in link")
+    li.add_argument("--client-id", help="a client registered with the server's sign-in, when it has no "
+                    "dynamic registration")
+    li.add_argument("--client-secret", help="that client's secret, if it has one")
+    li.add_argument("--scope", help="the scopes to ask for (default: what the server names)")
+    li.add_argument("--wait", type=float, default=600, metavar="SECONDS", help="how long to wait for the sign-in")
+    m.add_parser("logout", help="forget a URL server's OAuth tokens").add_argument("server", metavar="NAME")
     d_mcp = m.add_parser("_daemon", help=argparse.SUPPRESS)
     d_mcp.add_argument("server", metavar="NAME")
     t = m.add_parser("tools", help="a server's tools; with a tool's name, its description and input schema")

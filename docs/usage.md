@@ -167,6 +167,22 @@ freehand mcp call files read_file '{"path": "todo.md"}'
 Servers are kept under `mcp_servers` in `~/.freehand/config.json`. `${NAME}` in `--env` and `--header` values is
 read from the environment at each call, so a token does not have to be in the file.
 
+A server over HTTP that asks for an OAuth sign-in (it answers 401) is signed in to once, in the browser:
+
+```bash
+freehand mcp add appsignal --url https://appsignal.com/api/mcp
+freehand mcp login appsignal      # opens the sign-in page; --no-browser only prints the link
+freehand mcp logout appsignal     # forgets its tokens
+```
+
+`login` finds the server's authorization server from its metadata (RFC 9728, RFC 8414), registers Freehand as a
+client when the server allows it, and signs in with PKCE through a redirect to `127.0.0.1`. For a server without
+client registration, give a client registered there with `--client-id` (and `--client-secret` if it has one). The
+tokens are kept in `~/.freehand/mcp-auth.json` (mode 0600), never in `config.json`, sent with each call and refreshed
+when they are near expiry, so the model's `tools` and `call` keep working without you. When a refresh is refused, the
+call says to run `freehand mcp login NAME` again. A server given its own `Authorization` header, or `"auth": "none"`
+in its entry, is never sent OAuth tokens.
+
 A session whose first message is sent while servers are set up is told their names and the `tools` and `call`
 commands, nothing more. The model lists a server's tools when it wants them, so no tool description is in the
 context before that, and a session without servers starts as it always did.
