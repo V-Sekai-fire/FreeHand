@@ -12,9 +12,10 @@ Phase encoding is numerically stable, sidesteps the magnitude collapse of
 complex-number HRRs, and maps cleanly onto cosine similarity.
 
 Atoms come from SHA-256 counter blocks, so a word maps to the same vector across
-processes, machines and Python versions. The byte layout (little-endian float64,
-uint16 phase quantisation) matches the reference numpy implementation, so vectors
-serialised by one can be read by the other.
+processes, machines and Python versions. Serialisation matches the on-disk layout
+of the hermes holographic memory store (the b"HRR1" magic followed by little-endian
+float32 phases), so a vector written by that store reads back here and vice versa.
+Float32 is lossless relative to the uint16 phase quantisation the atoms come from.
 
 The implementation is pure standard library: no numpy, no third-party import. It
 stays Python 3.9-compatible so it can run unchanged inside a task container.
@@ -40,6 +41,10 @@ TWO_PI = 2.0 * math.pi
 # A SHA-256 digest is 32 bytes = 16 uint16 values.
 _VALUES_PER_BLOCK = 16
 _UINT16_SCALE = TWO_PI / 65536.0
+
+# On-disk serialisation header of the hermes holographic store: a 4-byte magic
+# ahead of the little-endian float32 phases.
+_HRR_MAGIC = b"HRR1"
 
 # Reserved atoms. encode_text falls back to the first for empty input; encode_fact
 # tags its components with the role atoms so they can be told apart after bundling.
@@ -182,15 +187,25 @@ def cleanup(probe: Vector, codebook: Sequence[Tuple[str, Vector]]) -> Tuple[str,
 
 
 def phases_to_bytes(phases: Vector) -> bytes:
-    """Serialise a phase vector to little-endian float64 (8 bytes per element)."""
-    return struct.pack(f"<{len(phases)}d", *phases)
+    """Serialise a phase vector in the hermes store format: b"HRR1" + float32 LE.
+
+    Float32 holds the uint16-quantised phases without loss, so a vector read back
+    with bytes_to_phases re-serialises to identical bytes.
+    """
+    return _HRR_MAGIC + struct.pack(f"<{len(phases)}f", *phases)
 
 
 def bytes_to_phases(data: bytes) -> Vector:
-    """Inverse of phases_to_bytes. Raises if the length is not a float64 multiple."""
-    if len(data) % 8 != 0:
-        raise ValueError(f"byte length {len(data)} is not a multiple of 8")
-    return list(struct.unpack(f"<{len(data) // 8}d", data))
+    """Inverse of phases_to_bytes; reads the hermes holographic store's blobs.
+
+    Raises if the b"HRR1" magic is missing or the body is not a float32 multiple.
+    """
+    if data[:4] != _HRR_MAGIC:
+        raise ValueError(f"not an HRR vector: expected {_HRR_MAGIC!r} magic")
+    body = data[4:]
+    if len(body) % 4 != 0:
+        raise ValueError(f"body length {len(body)} is not a multiple of 4")
+    return list(struct.unpack(f"<{len(body) // 4}f", body))
 
 
 def snr_estimate(dim: int, n_items: int) -> float:

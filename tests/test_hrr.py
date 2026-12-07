@@ -107,13 +107,24 @@ def test_mismatched_lengths_are_rejected():
         hrr.bundle()
 
 
-def test_serialisation_round_trips_exactly():
+def test_serialisation_uses_the_hermes_store_layout():
     v = hrr.encode_atom("serialise-me")
     data = hrr.phases_to_bytes(v)
-    assert len(data) == len(v) * 8
-    assert hrr.bytes_to_phases(data) == v
+    # b"HRR1" magic + one float32 per element, matching the hermes holographic store.
+    assert data[:4] == b"HRR1"
+    assert len(data) == 4 + len(v) * 4
+    # Decoded phases match within float32 precision, and re-encode byte-exact.
+    back = hrr.bytes_to_phases(data)
+    assert len(back) == len(v)
+    assert all(abs(a - b) < 1e-6 for a, b in zip(back, v))
+    assert hrr.phases_to_bytes(back) == data
+
+
+def test_bytes_to_phases_rejects_bad_input():
     with pytest.raises(ValueError):
-        hrr.bytes_to_phases(b"\x00\x00\x00")
+        hrr.bytes_to_phases(b"\x00\x00\x00\x00")       # wrong magic
+    with pytest.raises(ValueError):
+        hrr.bytes_to_phases(b"HRR1\x00\x00")           # body not a float32 multiple
 
 
 def test_snr_estimate_thresholds():
