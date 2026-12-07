@@ -1,0 +1,11 @@
+Package: freehand
+Version: VERSION
+Architecture: amd64
+Maintainer: K. S. Ernest (iFire) Lee <fire@users.noreply.github.com>
+Installed-Size: INSTALLED_SIZE
+Section: devel
+Priority: optional
+Homepage: https://github.com/V-Sekai-fire/FreeHand
+Description: FreeHand agent harness
+ An agent harness that leaves the decisions to the model. Bundles a
+ self-contained Python 3.12 interpreter and its dependencies under /opt/freehand.
