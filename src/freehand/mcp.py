@@ -14,6 +14,10 @@ spoken to over HTTP (the streamable HTTP transport: a POST per message, answered
 `${NAME}` in env and headers is taken from the environment, so no secret has to be in the file. A repository cannot
 add servers: like every setting, they are the person's own.
 
+A URL server with no Authorization header of its own may ask for an OAuth sign-in (its 401); `freehand mcp login NAME`
+does that once in the browser, and the tokens are sent and refreshed from then on (mcp_oauth.py). "auth": "none" in
+its entry turns this off.
+
 Standard library only. This client asks for tools and nothing else: a server's own requests (sampling, roots,
 elicitation) are answered "not supported".
 """
@@ -36,7 +40,7 @@ from collections import deque
 from pathlib import Path
 from typing import Any
 
-from freehand import __version__
+from freehand import __version__, mcp_oauth
 from freehand.runtime import auth
 
 PROTOCOL = "2025-06-18"
@@ -47,6 +51,14 @@ _SAFE_EXT = re.compile(r"^[a-z0-9]{1,10}$")
 
 class McpError(Exception):
     """What went wrong with a server, in words for whoever ran the command."""
+
+
+class _Unauthorized(Exception):
+    """A 401 from a URL server; Http.send decides whether a refresh or a sign-in is the answer."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self.text = text
 
 
 def expand(value: Any) -> str:
@@ -142,18 +154,49 @@ class Stdio:
 class Http:
     """A server at a URL: each message is a POST; its answer is one JSON message, or an event stream of them."""
 
-    def __init__(self, spec: dict[str, Any]) -> None:
-        self.url = str(spec["url"])
+    def __init__(self, spec: dict[str, Any], name: str = "") -> None:
+        self.url, self.name = str(spec["url"]), name
         value = str if spec.get("_literal") else expand
         self.headers = {str(k): value(v) for k, v in (spec.get("headers") or {}).items()}
+        # A configured Authorization header is the person's choice of credentials; OAuth stays out of its way.
+        self.oauth = spec.get("auth") != "none" and not any(k.lower() == "authorization" for k in self.headers)
         self.session: str | None = None
         self.version: str | None = None
         self.inbox: deque[dict[str, Any]] = deque()
         self.timeout = TIMEOUT_S
 
     def send(self, message: dict[str, Any]) -> None:
+        token = None
+        if self.oauth:
+            try:
+                token = mcp_oauth.access_token(self.url, self.timeout)
+            except mcp_oauth.OAuthError as exc:
+                raise McpError(str(exc)) from None
+        try:
+            self._post(message, token)
+        except _Unauthorized as exc:
+            if not self.oauth:
+                raise McpError(exc.text) from None
+            fresh = None
+            if token:
+                try:
+                    fresh = mcp_oauth.refresh(self.url, self.timeout, seen=token)
+                except mcp_oauth.OAuthError:
+                    fresh = None
+            if not fresh or fresh == token:
+                what = "its sign-in has expired" if token else "it needs a sign-in"
+                raise McpError(f"{exc.text}; {what}: run `freehand mcp login {self.name or '<server>'}` "
+                               "(it opens a browser)") from None
+            try:
+                self._post(message, fresh)
+            except _Unauthorized as again:
+                raise McpError(f"{again.text}; signing in again may help: "
+                               f"`freehand mcp login {self.name or '<server>'}`") from None
+
+    def _post(self, message: dict[str, Any], token: str | None) -> None:
         headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
-                   "User-Agent": f"freehand/{__version__}", **self.headers}
+                   "User-Agent": f"freehand/{__version__}", **self.headers,
+                   **({"Authorization": f"Bearer {token}"} if token else {})}
         if self.session:
             headers["Mcp-Session-Id"] = self.session
         if self.version:
@@ -184,7 +227,10 @@ class Http:
                         self._take(body.decode("utf-8", "replace"))
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", "replace")[:500].strip()
-            raise McpError(f"the server answered HTTP {exc.code}" + (f": {detail}" if detail else "")) from None
+            text = f"the server answered HTTP {exc.code}" + (f": {detail}" if detail else "")
+            if exc.code == 401:
+                raise _Unauthorized(text) from None
+            raise McpError(text) from None
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise McpError(f"could not reach {self.url} ({getattr(exc, 'reason', exc)})") from None
 
@@ -208,7 +254,7 @@ class Http:
 class Client:
     def __init__(self, name: str, spec: dict[str, Any], timeout: float = TIMEOUT_S) -> None:
         self.name, self.timeout, self.n = name, timeout, 0
-        self.transport: Any = Http(spec) if spec.get("url") else Stdio(spec)
+        self.transport: Any = Http(spec, name) if spec.get("url") else Stdio(spec)
         if isinstance(self.transport, Http):
             self.transport.timeout = timeout
 
