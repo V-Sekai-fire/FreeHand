@@ -397,6 +397,10 @@ def credentials_problem(cfg: dict[str, Any]) -> str | None:
     env = str(cfg.get("api_key_env") or prov.api_key_env)
     if mode == "google":
         return auth.google_problem()
+    if mode == "claude":
+        if auth.Store().has_anthropic_login():
+            return None
+        return "Not signed in with Claude Pro/Max. Run `freehand login claude`."
     if mode == "none" or name == providers.CHAT:
         return None
     if str(cfg.get("api_base") or prov.api_base).rstrip("/") != prov.api_base.rstrip("/"):
