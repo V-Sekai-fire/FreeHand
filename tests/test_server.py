@@ -418,7 +418,7 @@ def test_a_message_carries_images_and_thinking_comes_back_with_the_history(proje
 def test_settings_are_changed_from_the_page_and_a_saved_key_is_never_sent_back(client):
     status, shown = client.request("/api/settings")
     assert status == 200
-    assert [c["id"] for c in shown["credentials"] if c.get("primary")] == ["chatgpt", "copilot", "openai", "anthropic"]
+    assert [c["id"] for c in shown["credentials"] if c.get("primary")] == ["chatgpt", "copilot", "claude", "openai", "anthropic"]
     assert {"deepseek", "openrouter", "gemini"}.issubset({c["id"] for c in shown["credentials"]})
     assert not any(c["present"] for c in shown["credentials"]) and client.request("/api/state")[1]["ready"] is False
 

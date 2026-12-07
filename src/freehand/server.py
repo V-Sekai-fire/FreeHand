@@ -241,6 +241,7 @@ class Hub:
         self.lock = threading.Lock()
         self._signin_lock = threading.Lock()
         self.signin: dict[str, Any] = {}             # the ChatGPT sign-in under way, if any: its address, how it ended
+        self._claude_code: dict[str, Any] | None = None  # a Claude paste-code sign-in waiting for its code
         self.build = ""                              # set by a background server (daemon.py), for its client
         self.active = time.time()                    # the last request: a background server ends once idle
         self.workbench = workbench.Workbench(self)
@@ -465,6 +466,11 @@ class Hub:
                      "present": ready, "source": "sign-in" if ready else "",
                      "detail": copilot.cached_status().get("login", ""), "provider": providers.COPILOT,
                      "primary": True})
+        has_claude = store.has_anthropic_login()
+        rows.append({"id": "claude", "name": "Claude", "label": "Claude",
+                     "present": has_claude, "source": "sign-in" if has_claude else "",
+                     "detail": "Claude Pro/Max subscription" if has_claude else "", "provider": providers.ANTHROPIC,
+                     "primary": True})
         saved = store.api_keys()
         for name, (label, prov, env) in KEYS.items():
             source = "environment" if os.environ.get(env) else "saved" if saved.get(env) else ""
@@ -494,6 +500,8 @@ class Hub:
             return "copilot"
         if name == providers.RESPONSES and base == own:
             return "chatgpt" if plan_signs(s) else "openai"
+        if name == providers.ANTHROPIC and base == own and str(s.get("auth") or "") == "claude":
+            return "claude"
         return session.service_of(name, base)
 
     def settings(self, cwd: Path | None) -> dict[str, Any]:
@@ -502,7 +510,7 @@ class Hub:
         s = session.load_settings()
         user = session.user_file()
         return {"credentials": self.credentials(),
-                "signin": {k: self.signin.get(k) for k in ("url", "error", "done", "code", "service")},
+                "signin": {k: self.signin.get(k) for k in ("url", "error", "done", "code", "service", "awaiting_code")},
                 "provider": s.get("provider") or providers.RESPONSES,
                 "model": session.new_config(cwd or self.cwd, interactive=True).get("model"),
                 "current": self.current_service(s),
@@ -538,6 +546,9 @@ class Hub:
         if service == "chatgpt":
             session.set_default_provider(providers.RESPONSES, self.preset(service))
             return
+        if service == "claude":
+            session.set_default_provider(providers.ANTHROPIC, self.preset(service))
+            return
         if service not in KEYS:
             raise ApiError(400, f"Unknown service {service!r}.")
         session.set_default_provider(KEYS[service][1], self.preset(service))
@@ -548,6 +559,8 @@ class Hub:
         one provider, and auth says which of the two signs (without it the sign-in always would)."""
         if service == "chatgpt":
             return {"auth": "auto"}
+        if service == "claude":
+            return {"auth": "claude"}
         if service == "openai":
             return {"auth": "api_key"}
         try:
@@ -567,6 +580,8 @@ class Hub:
                 raise ApiError(400, str(exc)) from None
         elif service == "chatgpt":
             auth.logout(store)
+        elif service == "claude":
+            auth.anthropic_logout(store)
         else:
             raise ApiError(400, "There is no such credential.")
 
@@ -601,6 +616,58 @@ class Hub:
         threading.Thread(target=run, name="freehand-copilot-signin", daemon=True).start()
         ready.wait(1)
         return dict(state)
+
+    def sign_in_claude(self) -> dict[str, Any]:
+        """Start the Claude Pro/Max sign-in. claude.ai does not redirect to a loopback port: the browser lands on a
+        page that shows a code. settings() reports `awaiting_code`; submit_claude_code() finishes the exchange."""
+        state: dict[str, Any] = {"url": None, "error": None, "done": False, "service": "claude", "awaiting_code": False}
+        ready = threading.Event()
+        box: dict[str, Any] = {"event": threading.Event(), "code": None}
+
+        def opened(url: str) -> None:
+            state["url"] = url
+            state["awaiting_code"] = True
+            ready.set()
+
+        def read_code() -> str:
+            box["event"].wait(600)
+            return str(box["code"] or "")
+
+        def run() -> None:
+            try:
+                auth.anthropic_login(auth.Store(), open_browser=opened, notify=lambda text: None, read_code=read_code)
+                state["done"] = True
+            except Exception as exc:  # noqa: BLE001  (AuthError, a bad code, no network: all are told to the person)
+                state["error"] = str(exc) or exc.__class__.__name__
+            state["awaiting_code"] = False
+            ready.set()
+            box["event"].set()
+
+        with self._signin_lock:
+            if (self.signin.get("service") == "claude" and self.signin.get("awaiting_code")
+                    and not (self.signin.get("done") or self.signin.get("error"))):
+                return dict(self.signin)
+            self.signin = state
+            self._claude_code = box
+        threading.Thread(target=run, name="freehand-claude-signin", daemon=True).start()
+        ready.wait(20)
+        return {k: state.get(k) for k in ("url", "error", "done", "code", "service", "awaiting_code")}
+
+    def submit_claude_code(self, code: str) -> dict[str, Any]:
+        """Hand the pasted code to the waiting Claude sign-in and wait briefly for the token exchange to finish."""
+        with self._signin_lock:
+            box, state = self._claude_code, self.signin
+            if not box or state.get("service") != "claude":
+                raise ApiError(400, "No Claude sign-in is waiting for a code. Start it again.")
+            if not code.strip():
+                raise ApiError(400, "No code was entered.")
+            box["code"] = code.strip()
+            box["event"].set()
+        for _ in range(60):                     # the exchange is one HTTP round trip; do not block the page long
+            if state.get("done") or state.get("error"):
+                break
+            time.sleep(0.25)
+        return {k: state.get(k) for k in ("url", "error", "done", "code", "service", "awaiting_code")}
 
     def sign_in(self) -> dict[str, Any]:
         """Start the ChatGPT sign-in: the browser part happens at the address returned, and settings() says when
@@ -1110,6 +1177,10 @@ class Handler(BaseHTTPRequestHandler):
                 return {"signin": hub.sign_in()}
             if data.get("service") == "copilot":
                 return {"signin": hub.sign_in_copilot()}
+            if data.get("service") == "claude":
+                if "code" in data:
+                    return {"signin": hub.submit_claude_code(str(data.get("code") or ""))}
+                return {"signin": hub.sign_in_claude()}
             hub.save_key(str(data.get("service")), str(data.get("key") or ""),
                          make_default=bool(data.get("default")))
             return hub.settings(hub.location(data))
