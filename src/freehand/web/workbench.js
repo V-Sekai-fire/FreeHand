@@ -1319,7 +1319,7 @@
       const modelOf = (p) => p.config.model || p.default_model || "";
       const nameOf = (id) => id ? [modelLabel(id), modelSource(id)].filter(Boolean).join(" · ") : "";
       const signs = (p) => p.config.provider === "copilot" || p.config.auth === "chatgpt"
-        || (serviceOf(p)?.id === "chatgpt");
+        || p.config.auth === "claude" || (serviceOf(p)?.id === "chatgpt");
       const state = (p) => p.credential?.ready ? ["ok", tr("Ready", "可以使用")]
         : signs(p) || p.config.auth === "google" ? ["warn", tr("Needs you to sign in", "需要登录")]
           : ["warn", tr("Needs an API key", "需要 API 密钥")];
@@ -1428,6 +1428,14 @@
               .then((d) => { data = d; if (active(body)) draw(); }), "copilot"), "ink"));
           }
           if (signs(p)) {
+            if (p.config.auth === "claude") {
+              if (p.credential?.ready) return sub(tr("Claude", "Claude"),
+                tr("Signed in with your Claude Pro/Max plan.", "已用你的 Claude Pro/Max 订阅登录。"));
+              return sub(tr("Claude", "Claude"), tr("Sign in with your Claude Pro/Max plan to use it.",
+                "用你的 Claude Pro/Max 订阅登录后即可使用。"), button(tr("Sign in with Claude", "使用 Claude 登录"),
+                () => signIn(() => request("connections").then((d) => { data = d; if (active(body)) draw(); }),
+                  "claude"), "ink"));
+            }
             if (p.credential?.ready) return sub(tr("ChatGPT", "ChatGPT"), tr("Signed in with your ChatGPT plan.",
               "已用你的 ChatGPT 订阅登录。"));
             return sub(tr("ChatGPT", "ChatGPT"), tr("Sign in with your ChatGPT plan to use it.",
@@ -1708,6 +1716,7 @@
             tile.dataset.service = preset.id;
             const hint = preset.id === "copilot" ? tr("Your Copilot subscription, official SDK", "Copilot 订阅，官方 SDK")
               : preset.id === "chatgpt" ? tr("Your ChatGPT plan, no key", "用 ChatGPT 订阅，无需密钥")
+              : preset.id === "claude" ? tr("Your Claude Pro/Max plan, no key", "用 Claude Pro/Max 订阅，无需密钥")
               : ["ollama", "lmstudio"].includes(preset.id) ? tr("Runs on this computer", "在本机运行")
                 : preset.id === "custom" ? tr("Any compatible endpoint", "任意兼容接口")
                   : preset.config.auth === "google" ? tr("Google Cloud sign-in, no key", "Google Cloud 登录，无需密钥")
@@ -1847,13 +1856,19 @@
           nodes.push(actions(tr("Opens ChatGPT in your browser to sign in.", "将在浏览器中打开 ChatGPT 登录。"),
             button(ready ? tr("Add", "添加") : tr("Sign in with ChatGPT", "使用 ChatGPT 登录"),
               () => ready ? create() : signIn(create), "ink")));
+        } else if (preset.id === "claude") {
+          const ready = data.items.some((p) => p.config.auth === "claude" && p.credential?.ready);
+          nodes.push(actions(tr("Opens Claude in your browser; paste the code it shows back here.",
+            "将在浏览器中打开 Claude，请把它显示的代码粘贴回来。"),
+            button(ready ? tr("Add", "添加") : tr("Sign in with Claude", "使用 Claude 登录"),
+              () => ready ? create() : signIn(create, "claude"), "ink")));
         } else nodes.push(actions("", button(tr("Add connection", "添加连接"), create, "ink")));
         return nodes;
       };
       // SDK startup can take time on first use; keep polling until the device code is ready.
       const signIn = async (then, service = "chatgpt") => {
         let { signin } = await api("/api/login", { service });
-        let opened = false;
+        let opened = false, codeAsked = false;
         const notice = el("div", "card", tr("Starting sign-in…", "正在启动登录…"));
         notice.setAttribute("role", "status");
         body.prepend(notice);
@@ -1867,7 +1882,26 @@
               link.href = signin.url; link.target = "_blank"; link.rel = "noopener noreferrer";
               notice.replaceChildren(text(signin.code
                 ? tr(`Enter code ${signin.code} on GitHub.`, `在 GitHub 上输入设备码 ${signin.code}。`)
-                : tr("Finish signing in in your browser.", "请在浏览器中完成登录。")), link);
+                : signin.awaiting_code
+                  ? tr("Sign in in your browser, then paste the code it shows below.",
+                    "在浏览器中登录，然后把它显示的代码粘贴到下面。")
+                  : tr("Finish signing in in your browser.", "请在浏览器中完成登录。")), link);
+            }
+            // claude.ai shows a code the person pastes back (there is no loopback redirect); ask for it once.
+            if (signin?.awaiting_code && !codeAsked) {
+              codeAsked = true;
+              const field = textBox("", "text", tr("Paste the code", "粘贴代码"));
+              field.setAttribute("aria-label", tr("Authorization code", "授权代码"));
+              const submit = button(tr("Finish sign-in", "完成登录"), async () => {
+                if (!field.value.trim()) { field.focus(); return; }
+                submit.disabled = true;
+                try { ({ signin } = await api("/api/login", { service, code: field.value.trim() })); }
+                catch (err) { toast(err.message); submit.disabled = false; return; }
+                if (signin?.error) { toast(signin.error); submit.disabled = false; }
+              }, "ink");
+              field.addEventListener("keydown", (event) => { if (event.key === "Enter") submit.click(); });
+              notice.append(field, submit);
+              setTimeout(() => field.isConnected && field.focus());
             }
             if (signin?.done) { await then(); return; }
             await new Promise((r) => setTimeout(r, 1500));

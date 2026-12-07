@@ -410,8 +410,8 @@ def credentials_problem(cfg: dict[str, Any]) -> str | None:
     if mode in ("auto", "api_key") and providers.api_key(env):
         return None
     if name == providers.ANTHROPIC:
-        return (f"No Anthropic API key. Save one with `freehand login anthropic`, or set {env}.\n"
-                "(Claude subscriptions cannot be used; Claude models need an API key.)")
+        return (f"No Anthropic credentials. Sign in with `freehand login claude` to use a Claude Pro/Max "
+                f"subscription, or save an API key with `freehand login anthropic` (or set {env}).")
     if mode == "chatgpt":
         return "Not signed in with ChatGPT. Run `freehand login`."
     return ("Not signed in. One of these sets Freehand up:\n"
