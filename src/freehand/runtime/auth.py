@@ -45,6 +45,23 @@ REFRESH_MARGIN_S = 300           # refresh this close to expiry so no request st
 TERMINAL_REFRESH_ERRORS = {"invalid_grant", "invalid_refresh_token", "token_expired", "refresh_token_expired",
                            "refresh_token_invalidated", "refresh_token_reused"}
 
+# ---- Claude Pro/Max subscription (Anthropic OAuth) ------------------------------------------------------------- #
+# The browser sign-in for a Claude Pro/Max subscription, through the same public PKCE client the Claude Code CLI
+# uses. Unlike the ChatGPT flow, claude.ai does not redirect to a loopback port: it lands on a page that shows a
+# code for the person to paste back here. The access token is a Bearer token for the Messages API and draws on the
+# person's Claude plan. Credentials live in the same $FREEHAND_HOME/auth.json, under "anthropic". The flow itself
+# is below, after Store (it needs AuthError, b64url and error_code, all defined later in this module).
+ANTHROPIC_OAUTH_CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
+ANTHROPIC_AUTHORIZE_URL = "https://claude.ai/oauth/authorize"
+# platform.claude.com is the live token host; console.anthropic.com is kept as a fallback for older accounts.
+ANTHROPIC_TOKEN_URLS = ("https://platform.claude.com/v1/oauth/token", "https://console.anthropic.com/v1/oauth/token")
+ANTHROPIC_REDIRECT_URI = "https://console.anthropic.com/oauth/code/callback"
+ANTHROPIC_SCOPES = "org:create_api_key user:profile user:inference"
+# Anthropic 429s token-endpoint requests whose User-Agent names a browser or the CLI; the CLI itself posts here
+# with bare axios, so this matches that. (Inference carries the Claude Code identity instead; see providers.py.)
+ANTHROPIC_TOKEN_USER_AGENT = "axios/1.7.9"
+ANTHROPIC_TERMINAL_REFRESH_ERRORS = {"invalid_grant", "invalid_token", "refresh_token_reused"}
+
 
 class AuthError(Exception):
     """A sign-in or refresh problem; temporary unless it is a NeedLogin."""
@@ -178,6 +195,58 @@ class Store:
             data["api_keys"] = keys
             self.save(data)
             return True
+
+    def anthropic_plan(self) -> dict[str, Any] | None:
+        """The saved Claude Pro/Max token set, or None when there is none or it has no refresh token."""
+        try:
+            record = self.load().get("anthropic")
+        except (OSError, ValueError):
+            return None
+        return record if isinstance(record, dict) and record.get("refresh_token") else None
+
+    def has_anthropic_login(self) -> bool:
+        return self.anthropic_plan() is not None
+
+    def set_anthropic_plan(self, record: dict[str, Any] | None) -> None:
+        """Save the Claude Pro/Max token set, or remove it with None."""
+        with self._locked():
+            data = self.load()
+            if record is None:
+                data.pop("anthropic", None)
+            else:
+                data["anthropic"] = record
+            self.save(data)
+
+    def anthropic_access_token(self, force_refresh: bool = False, timeout: float = 60) -> str:
+        """A valid Claude subscription access token, refreshed when near expiry (or when forced). A dead grant
+        clears the sign-in and raises NeedLogin."""
+        record = self.anthropic_plan()
+        if not record:
+            raise NeedLogin("not signed in with Claude Pro/Max; run `freehand login claude`")
+        if not force_refresh and float(record.get("expires_at") or 0) - REFRESH_MARGIN_S > time.time():
+            return record["access_token"]
+        seen = record.get("access_token")
+        with self._locked():
+            data = self.load()                   # another process may have refreshed while we waited
+            record = data.get("anthropic") if isinstance(data.get("anthropic"), dict) else None
+            if not record or not record.get("refresh_token"):
+                raise NeedLogin("not signed in with Claude Pro/Max; run `freehand login claude`")
+            fresh = float(record.get("expires_at") or 0) - REFRESH_MARGIN_S > time.time()
+            if fresh and (not force_refresh or record.get("access_token") != seen):
+                return record["access_token"]
+            try:
+                token = post_anthropic_token({"grant_type": "refresh_token", "client_id": ANTHROPIC_OAUTH_CLIENT_ID,
+                                              "refresh_token": record["refresh_token"]}, "refresh", timeout=timeout)
+            except AnthropicTokenError as exc:
+                if exc.terminal:
+                    data.pop("anthropic", None)
+                    self.save(data)
+                    raise NeedLogin(f"the Claude Pro/Max sign-in is no longer valid ({exc.code}); run "
+                                    "`freehand login claude`") from None
+                raise AuthError(f"Claude token refresh failed ({exc})") from None
+            _apply_anthropic_token(record, token)
+            self.save(data)
+            return record["access_token"]
 
     @contextlib.contextmanager
     def _locked(self) -> Iterator[None]:
@@ -423,6 +492,98 @@ def list_models(token: str, api_base: str = RESOURCE, timeout: float = 5) -> lis
         return [{"slug": m.get("slug"), "name": m.get("display_name") or m.get("slug")}
                 for m in data["models"] if m.get("visibility", "list") == "list" and m.get("slug")]
     return [{"slug": m.get("id"), "name": m.get("id")} for m in data.get("data") or [] if m.get("id")]
+
+
+# ---- Claude Pro/Max subscription flow (uses AuthError / b64url / error_code / Store, all defined above) --------- #
+class AnthropicTokenError(AuthError):
+    """The Claude token endpoint rejected a request. ``code`` is the body's OAuth ``error`` field; ``terminal``
+    marks a dead grant (the sign-in has to be run again)."""
+
+    def __init__(self, status: int, code: str, description: str = "") -> None:
+        self.status = status
+        self.code = code
+        self.terminal = code in ANTHROPIC_TERMINAL_REFRESH_ERRORS
+        super().__init__(f"HTTP {status} {code or 'error'}" + (f" ({description})" if description else ""))
+
+
+def anthropic_pkce() -> tuple[str, str]:
+    """A PKCE verifier and its S256 challenge, both base64url without padding."""
+    verifier = b64url(secrets.token_bytes(32))
+    return verifier, b64url(hashlib.sha256(verifier.encode()).digest())
+
+
+def post_anthropic_token(payload: dict[str, str], what: str, timeout: float = 60) -> dict[str, Any]:
+    """POST a JSON token request to the Claude endpoints in order; return the first success, else raise the last
+    error (a terminal grant error is not retried at the fallback endpoint — it is dead at both)."""
+    body = json.dumps(payload).encode()
+    last: Exception | None = None
+    for endpoint in ANTHROPIC_TOKEN_URLS:
+        req = urllib.request.Request(endpoint, data=body, method="POST", headers={
+            "Content-Type": "application/json", "Accept": "application/json",
+            "User-Agent": ANTHROPIC_TOKEN_USER_AGENT})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                result = json.loads(resp.read().decode())
+            if not result.get("access_token"):
+                raise AuthError(f"the Claude token {what} response had no access token")
+            return result
+        except urllib.error.HTTPError as exc:
+            last = AnthropicTokenError(exc.code, error_code(exc.read().decode("utf-8", "replace")) or "")
+            if last.terminal:
+                break
+        except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError) as exc:
+            last = AuthError(f"the Claude token {what} failed ({exc.__class__.__name__})")
+    raise last or AuthError(f"the Claude token {what} failed")
+
+
+def _apply_anthropic_token(record: dict[str, Any], token: dict[str, Any]) -> None:
+    """Replace the access token, expiry, scopes and (rotated) refresh token together. A refresh that returns no
+    new refresh token keeps the current one."""
+    record.update(access_token=token["access_token"],
+                  refresh_token=token.get("refresh_token") or record.get("refresh_token", ""),
+                  expires_at=time.time() + float(token.get("expires_in") or 3600),
+                  scopes=str(token.get("scope") or "").split() or record.get("scopes") or [],
+                  saved_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+
+
+def anthropic_login(store: "Store", *, open_browser: Callable[[str], Any] | None = None,
+                    notify: Callable[[str], Any] = print, read_code: Callable[[], str] | None = None,
+                    timeout: float = 60) -> dict[str, Any]:
+    """Run the Claude Pro/Max browser sign-in (PKCE) and save the token set. The browser lands on a page that shows
+    a code to paste; *read_code* reads it (it may be ``code`` or ``code#state``). Returns the saved record."""
+    verifier, challenge = anthropic_pkce()
+    state = secrets.token_urlsafe(32)
+    url = f"{ANTHROPIC_AUTHORIZE_URL}?{urllib.parse.urlencode({'code': 'true', 'client_id': ANTHROPIC_OAUTH_CLIENT_ID, 'response_type': 'code', 'redirect_uri': ANTHROPIC_REDIRECT_URI, 'scope': ANTHROPIC_SCOPES, 'code_challenge': challenge, 'code_challenge_method': 'S256', 'state': state})}"
+    notify("Authorize Freehand with your Claude Pro/Max subscription. If your browser does not open, visit:\n" + url)
+    if open_browser is None:
+        import webbrowser
+        open_browser = webbrowser.open
+    with contextlib.suppress(Exception):
+        open_browser(url)
+    if read_code is None:
+        read_code = lambda: input("After authorizing, paste the code shown in the browser: ").strip()
+    code, _, received_state = (read_code() or "").strip().partition("#")
+    if not code:
+        raise AuthError("no authorization code was entered")
+    if received_state and received_state != state:          # CSRF guard (RFC 6749 §10.12)
+        raise AuthError("the pasted code does not match this sign-in")
+    token = post_anthropic_token({"grant_type": "authorization_code", "client_id": ANTHROPIC_OAUTH_CLIENT_ID,
+                                  "code": code, "state": received_state or state,
+                                  "redirect_uri": ANTHROPIC_REDIRECT_URI, "code_verifier": verifier},
+                                 "exchange", timeout=timeout)
+    record: dict[str, Any] = {}
+    _apply_anthropic_token(record, token)
+    store.set_anthropic_plan(record)
+    return record
+
+
+def anthropic_logout(store: "Store") -> bool:
+    """Forget the Claude Pro/Max sign-in. claude.ai documents no token revocation for this client, so the local
+    token set is simply dropped. Returns whether anything was removed."""
+    if not store.has_anthropic_login():
+        return False
+    store.set_anthropic_plan(None)
+    return True
 
 
 # ---- Google Cloud (Vertex AI) -------------------------------------------------------------------------------------- #
