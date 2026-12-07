@@ -3,6 +3,7 @@ bind/unbind recovery law, bundle capacity, and byte-exact serialisation."""
 from __future__ import annotations
 
 import math
+import struct
 
 import pytest
 
@@ -120,11 +121,19 @@ def test_serialisation_uses_the_hermes_store_layout():
     assert hrr.phases_to_bytes(back) == data
 
 
+def test_bytes_to_phases_reads_legacy_float64_blobs():
+    # Older hermes stores wrote raw little-endian float64 with no magic.
+    v = hrr.encode_atom("legacy-vector", dim=8)
+    legacy = struct.pack("<8d", *v)
+    assert legacy[:4] != b"HRR1"
+    assert hrr.bytes_to_phases(legacy) == v            # float64 is exact
+
+
 def test_bytes_to_phases_rejects_bad_input():
     with pytest.raises(ValueError):
-        hrr.bytes_to_phases(b"\x00\x00\x00\x00")       # wrong magic
+        hrr.bytes_to_phases(b"\x00\x00\x00")           # no magic, not a float64 multiple
     with pytest.raises(ValueError):
-        hrr.bytes_to_phases(b"HRR1\x00\x00")           # body not a float32 multiple
+        hrr.bytes_to_phases(b"HRR1\x00\x00")           # magic, body not a float32 multiple
 
 
 def test_snr_estimate_thresholds():

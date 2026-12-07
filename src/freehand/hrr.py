@@ -198,14 +198,20 @@ def phases_to_bytes(phases: Vector) -> bytes:
 def bytes_to_phases(data: bytes) -> Vector:
     """Inverse of phases_to_bytes; reads the hermes holographic store's blobs.
 
-    Raises if the b"HRR1" magic is missing or the body is not a float32 multiple.
+    A b"HRR1" blob is float32. A blob without the magic is a legacy raw-float64
+    vector, which older stores wrote and the plugin still reads; it is accepted
+    here too. (The two are unambiguous except at dim=1, where the store never
+    writes the magic for exactly this reason.)
     """
-    if data[:4] != _HRR_MAGIC:
-        raise ValueError(f"not an HRR vector: expected {_HRR_MAGIC!r} magic")
-    body = data[4:]
-    if len(body) % 4 != 0:
-        raise ValueError(f"body length {len(body)} is not a multiple of 4")
-    return list(struct.unpack(f"<{len(body) // 4}f", body))
+    if data[:4] == _HRR_MAGIC:
+        body = data[4:]
+        if len(body) % 4 != 0:
+            raise ValueError(f"HRR1 body length {len(body)} is not a multiple of 4")
+        return list(struct.unpack(f"<{len(body) // 4}f", body))
+    if len(data) % 8 != 0:
+        raise ValueError(f"not an HRR vector: no {_HRR_MAGIC!r} magic and length "
+                         f"{len(data)} is not a float64 multiple")
+    return list(struct.unpack(f"<{len(data) // 8}d", data))
 
 
 def snr_estimate(dim: int, n_items: int) -> float:
