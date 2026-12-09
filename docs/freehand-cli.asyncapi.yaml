@@ -1,9 +1,7 @@
 version: 3.1.0
 info:
   title: FreeHand CLI
-  description: 'The FreeHand CLI as an AsyncAPI 3.1 document. FreeHand is an agent harness that leaves the decisions to the model, including what stays in its context. It exposes three wire protocols, each a channel: a headless JSONL event stream on stdout (freehand -p TASK --json), the Agent Client Protocol v1 (ACP v1) over stdio (freehand acp), and the browser session stream (freehand web on 127.0.0.1). The subcommands are operations on the cli channel (stdout/stderr/exit code).
-
-    '
+  description: FreeHand CLI as an AsyncAPI 3.1 spec. Describes the subcommands (cli channel), the headless JSONL event stream (jsonl), ACP v1 over stdio (acp), and the browser session stream (web).
   version: 0.1.4
   license:
     name: MIT
@@ -11,8 +9,10 @@ info:
 servers:
   stdio:
     protocol: stdio
+    description: Stdio (stdin/stdout) used by freehand and its ACP client.
   acp_stdio:
     protocol: stdio
+    description: Stdio for the ACP v1 agent (freehand acp).
   web:
     protocol: http
     url: http://127.0.0.1:{PORT}/
@@ -20,29 +20,22 @@ servers:
       PORT:
         default: '8080'
         description: Any free one; printed at startup for freehand web.
+    description: HTTP on 127.0.0.1 (freehand web).
 channels:
   cli:
-    description: 'The subcommands and their results on the process stdout/stderr/exit code. One operation per subcommand.
-
-      '
+    description: FreeHand subcommands; results on stdout/stderr/exit code.
     protocol: stdio
     server: stdio
   jsonl:
-    description: 'The headless event stream. freehand -p TASK --json (and -p -c, -p --resume ID) emits one JSON object per line on stdout; stderr carries activity. stdout is reserved for the events.
-
-      '
+    description: Headless event stream (freehand -p TASK --json), one JSON object per line on stdout.
     protocol: stdio
     server: stdio
   acp:
-    description: 'ACP v1 over newline-delimited JSON-RPC on stdin/stdout of the freehand acp process. The server is FreeHand; stdout is reserved for the protocol and diagnostics go to stderr.
-
-      '
+    description: ACP v1 over stdio JSON-RPC (freehand acp).
     protocol: stdio
     server: acp_stdio
   web:
-    description: 'The browser session stream. freehand web opens http://127.0.0.1:<port>/; it answers only requests that carry the token printed at startup (kept in a cookie).
-
-      '
+    description: Browser session stream (freehand web) on 127.0.0.1.
     protocol: http
     server: web
 tags:
@@ -51,15 +44,13 @@ tags:
   headless:
     description: Headless JSONL event stream.
   acp:
-    description: ACP v1 (stdio JSON-RPC).
+    description: ACP v1 over stdio.
   web:
     description: Browser session stream.
 operations:
   run:
     summary: Interactive session (default) or headless run.
-    description: 'freehand (interactive) or freehand -p TASK (headless). -c / --resume continue the last or named session. --model, --effort, --provider, --api-base, --api-key-env, --fork. Headless: activity on stderr, the final summary on stdout; with --json, one JSON event per line on stdout (see the jsonl channel).
-
-      '
+    description: freehand (interactive) or freehand -p TASK (headless); with --json the events go to the jsonl channel.
     operationId: run
     channel: cli
     tags:
@@ -76,9 +67,7 @@ operations:
           schema: components.schemas.RunOutput
   login:
     summary: Sign in or save an API key.
-    description: 'freehand login [SERVICE] [--key-env NAME] [--default] [--region R] [--resource R] [--deployment D] [--project P] [--new-account] [--port N] [--no-browser]. SERVICE: chatgpt, claude, copilot, or a key service. A key is typed unseen and saved in ~/.freehand/auth.json.
-
-      '
+    description: Sign in (ChatGPT) or save an API key; the key is typed unseen.
     operationId: login
     channel: cli
     tags:
@@ -95,7 +84,7 @@ operations:
           schema: components.schemas.CliOutput
   logout:
     summary: Remove a sign-in or a saved key.
-    description: freehand logout [SERVICE] [--key-env NAME]. Asks which when there are several.
+    description: Remove a sign-in or a saved key.
     operationId: logout
     channel: cli
     tags:
@@ -112,7 +101,7 @@ operations:
           schema: components.schemas.CliOutput
   status:
     summary: Show the sign-in and which API keys are there.
-    description: freehand status.
+    description: Show which credentials are present.
     operationId: status
     channel: cli
     tags:
@@ -129,7 +118,7 @@ operations:
           schema: components.schemas.CliOutput
   check:
     summary: Run a few small live requests that confirm the sign-in works.
-    description: freehand check.
+    description: A few small live requests that confirm the sign-in works.
     operationId: check
     channel: cli
     tags:
@@ -146,9 +135,7 @@ operations:
           schema: components.schemas.CliOutput
   models:
     summary: List the models that can be used.
-    description: 'freehand models [--provider P] [--sync] [--catalog-url URL]. --sync refreshes the catalog; --provider lists a different provider''s models.
-
-      '
+    description: List the models that can be used; --sync refreshes the catalog.
     operationId: models
     channel: cli
     tags:
@@ -165,7 +152,7 @@ operations:
           schema: components.schemas.CliOutput
   skills:
     summary: List the skills a session here is told about.
-    description: freehand skills.
+    description: List the skills a session here is told about.
     operationId: skills
     channel: cli
     tags:
@@ -182,9 +169,7 @@ operations:
           schema: components.schemas.CliOutput
   sessions:
     summary: List, export, or remove sessions.
-    description: 'freehand sessions [list] [--all] [--limit N]; sessions export ID [--html] [-o PATH] (a web page or Markdown); sessions rm ID [--yes] (to ~/.freehand/trash/).
-
-      '
+    description: List, export, or remove sessions.
     operationId: sessions
     channel: cli
     tags:
@@ -201,9 +186,7 @@ operations:
           schema: components.schemas.CliOutput
   trace:
     summary: Replay a session's model requests.
-    description: 'freehand trace ID [--request N] [--verify] [-o PATH]. --request prints the Nth request exactly as sent (JSON); --verify rebuilds every request and checks its sha256 hash.
-
-      '
+    description: Replay a session's model requests; --verify rebuilds them.
     operationId: trace
     channel: cli
     tags:
@@ -220,9 +203,7 @@ operations:
           schema: components.schemas.CliOutput
   mcp:
     summary: Manage MCP servers.
-    description: 'freehand mcp [subcommand]. Subcommands: list, add (SERVER [--url URL] [--header N=v] [--env N=v] [--persistent] [--] COMMAND...), remove SERVER, tools SERVER [TOOL] [--json], call SERVER TOOL [ARGUMENTS], login SERVER [--no-browser] [--client-id ID] [--client-secret S] [--scope S] [--wait N], logout SERVER.
-
-      '
+    description: 'Manage MCP servers: list, add, remove, tools, call, login, logout.'
     operationId: mcp
     channel: cli
     tags:
@@ -239,7 +220,7 @@ operations:
           schema: components.schemas.CliOutput
   stats:
     summary: Token use over the last 7 days.
-    description: freehand stats. Next to Codex and Claude Code, from their local logs.
+    description: Token use over the last 7 days.
     operationId: stats
     channel: cli
     tags:
@@ -256,7 +237,7 @@ operations:
           schema: components.schemas.CliOutput
   gc:
     summary: Reclaim disk space under ~/.freehand.
-    description: freehand gc [--days N] [--dry-run].
+    description: Reclaim disk space under ~/.freehand.
     operationId: gc
     channel: cli
     tags:
@@ -273,7 +254,7 @@ operations:
           schema: components.schemas.CliOutput
   update:
     summary: Upgrade with whichever tool installed Freehand.
-    description: freehand update.
+    description: Upgrade with whichever tool installed Freehand.
     operationId: update
     channel: cli
     tags:
@@ -290,7 +271,7 @@ operations:
           schema: components.schemas.CliOutput
   doctor:
     summary: Offline environment and security self-check.
-    description: freehand doctor (no API calls).
+    description: Offline environment and security self-check (no API calls).
     operationId: doctor
     channel: cli
     tags:
@@ -307,9 +288,7 @@ operations:
           schema: components.schemas.CliOutput
   acp:
     summary: ACP v1 agent over stdio for editors and other clients.
-    description: 'freehand acp [overrides]. Launches a process that speaks ACP v1 (JSON-RPC over stdin/stdout). Model/mode selectors are not exposed in this version. See docs/acp.md.
-
-      '
+    description: ACP v1 agent over stdio for editors and other clients.
     operationId: acp
     channel: cli
     tags:
@@ -327,9 +306,7 @@ operations:
           schema: components.schemas.CliOutput
   web:
     summary: The same sessions in a browser window.
-    description: 'freehand web [--no-open] [--port N]. Opens http://127.0.0.1:<port>/; Ctrl-C stops it. --no-open prints the link instead of opening a browser. The same sessions continue in the terminal and vice versa.
-
-      '
+    description: The same sessions in a browser window.
     operationId: web
     channel: cli
     tags:
@@ -347,9 +324,7 @@ operations:
           schema: components.schemas.CliOutput
   runHeadless:
     summary: Headless run; emit the JSONL event stream.
-    description: 'The operation that drives the jsonl channel. freehand -p TASK (or -p -, -p with -c or --resume ID) sends the task; with --json, the stream of JSONL events follows on stdout (see channels.jsonl). Activity is on stderr. Exit: 0 done, 1 error/usage limit, 2 could not start, 130 interrupted.
-
-      '
+    description: Headless run; emit the JSONL event stream on stdout.
     operationId: runHeadless
     channel: jsonl
     tags:
@@ -366,9 +341,7 @@ operations:
           schema: components.schemas.JsonlEvent
   initialize:
     summary: Initialize the ACP connection.
-    description: 'First method on an ACP connection. Requires protocolVersion (positive integer) and clientCapabilities (object). Returns agentInfo, agentCapabilities, mcpCapabilities, authMethods.
-
-      '
+    description: 'ACP v1: first method on an ACP connection.'
     operationId: initialize
     channel: acp
     tags:
@@ -388,9 +361,7 @@ operations:
           schema: components.schemas.AcpResponseInitialize
   sessionNew:
     summary: 'session/new: open a new session.'
-    description: 'Params: cwd (existing absolute directory), optional mcpServers. Creates a session directory and returns {sessionId}.
-
-      '
+    description: 'session/new: open a new ACP session.'
     operationId: sessionNew
     channel: acp
     tags:
@@ -411,9 +382,7 @@ operations:
           schema: components.schemas.AcpResponseSessionNew
   sessionLoad:
     summary: 'session/load: load an existing session.'
-    description: 'Params: cwd, sessionId (the saved session id, must match cwd). Replays the session history as session/update notifications.
-
-      '
+    description: 'session/load: load an existing ACP session (replays history).'
     operationId: sessionLoad
     channel: acp
     tags:
@@ -434,9 +403,7 @@ operations:
           schema: components.schemas.AcpNotification
   sessionPrompt:
     summary: 'session/prompt: send a user prompt.'
-    description: 'Params: sessionId, prompt (list of content blocks: text, image, resource_link, resource). Returns when the turn ends: {stopReason: end_turn | cancelled | refusal | max_turn_requests | max_tokens}. While running, the server emits session/update notifications.
-
-      '
+    description: 'session/prompt: send a user prompt to the session.'
     operationId: sessionPrompt
     channel: acp
     tags:
@@ -457,9 +424,7 @@ operations:
           schema: components.schemas.AcpResponseSessionPrompt
   sessionCancel:
     summary: 'session/cancel: cancel a running prompt.'
-    description: 'Params: sessionId. Stops the model call and the running command. The model keeps what it had written.
-
-      '
+    description: 'session/cancel: cancel a running prompt.'
     operationId: sessionCancel
     channel: acp
     tags:
@@ -504,9 +469,7 @@ components:
         pattern: ^[A-Za-z0-9][A-Za-z0-9_.-]*$
     prompt:
       name: prompt
-      description: 'A nonempty list of content blocks. Each block is an object with type text, resource_link, image, or resource.
-
-        '
+      description: A nonempty list of content blocks. Each block is an object with type text, resource_link, image, or resource.
       schema:
         $ref: '#/components/schemas/AcpPrompt'
   schemas:
@@ -553,7 +516,7 @@ components:
           description: Environment variable that holds the API key.
     RunOutput:
       title: RunOutput
-      description: 'Result of the run: stdout (summary or JSONL), stderr, exit.'
+      description: 'Result of a run: stdout (summary or JSONL), stderr, exit code.'
       type: object
       properties:
         stdout:
@@ -578,7 +541,7 @@ components:
       additionalProperties: false
     CliOutput:
       title: CliOutput
-      description: The result of a CLI subcommand.
+      description: Result of a CLI subcommand.
       type: object
       properties:
         stdout:
@@ -800,7 +763,7 @@ components:
           type: string
     AcpRequest:
       title: AcpRequest
-      description: An ACP JSON-RPC 2.0 request.
+      description: ACP v1 JSON-RPC 2.0 request.
       type: object
       required:
       - jsonrpc
@@ -903,7 +866,7 @@ components:
       additionalProperties: false
     AcpNotification:
       title: AcpNotification
-      description: A server-sent ACP notification (session/update).
+      description: ACP v1 session/update notification from the server.
       type: object
       properties:
         jsonrpc:
@@ -916,7 +879,7 @@ components:
           $ref: '#/components/schemas/AcpSessionUpdateParams'
     AcpError:
       title: AcpError
-      description: An ACP error (RFC 2044 codes).
+      description: ACP v1 error (RFC 2044 code).
       type: object
       properties:
         code:
@@ -1046,9 +1009,7 @@ components:
             type: object
     AcpSessionUpdateParams:
       title: AcpSessionUpdateParams
-      description: 'params for session/update notifications. One of sessionUpdate, sessionUpdate tool_call (with toolCallId), tool_call_update.
-
-        '
+      description: params for session/update notifications. One of sessionUpdate, sessionUpdate tool_call (with toolCallId), tool_call_update.
       type: object
       oneOf:
       - $ref: '#/components/schemas/AcpSessionUpdateChunk'
@@ -1168,7 +1129,7 @@ components:
       - $ref: '#/components/schemas/JsonlResult'
     JsonlSession:
       title: JsonlSession
-      description: First event.
+      description: First headless event (session info).
       type: object
       required:
       - type
@@ -1192,7 +1153,7 @@ components:
           type: boolean
     JsonlModelCall:
       title: JsonlModelCall
-      description: Before each request to the model.
+      description: 'Headless event: a model call is starting.'
       type: object
       required:
       - type
@@ -1204,7 +1165,7 @@ components:
           type: integer
     JsonlText:
       title: JsonlText
-      description: The reply streams as delta text.
+      description: 'Headless event: reply text delta.'
       type: object
       required:
       - type
@@ -1216,7 +1177,7 @@ components:
           type: string
     JsonlReasoning:
       title: JsonlReasoning
-      description: A reasoning summary streams as delta.
+      description: 'Headless event: reasoning-summary delta.'
       type: object
       required:
       - type
@@ -1228,7 +1189,7 @@ components:
           type: string
     JsonlToolStart:
       title: JsonlToolStart
-      description: Before a tool runs.
+      description: 'Headless event: a tool is about to run.'
       type: object
       required:
       - type
@@ -1243,7 +1204,7 @@ components:
           type: object
     JsonlToolEnd:
       title: JsonlToolEnd
-      description: After a tool runs.
+      description: 'Headless event: a tool finished.'
       type: object
       required:
       - type
@@ -1258,9 +1219,7 @@ components:
           type: string
     JsonlContextEdit:
       title: JsonlContextEdit
-      description: 'The model (or you) edited the transcript. Counts before and after; when the edit happens.
-
-        '
+      description: 'Headless event: the transcript was edited.'
       type: object
       required:
       - type
@@ -1280,7 +1239,7 @@ components:
           type: string
     JsonlCompactionStart:
       title: JsonlCompactionStart
-      description: Optional automatic compaction, just started.
+      description: 'Headless event: automatic compaction started.'
       type: object
       required:
       - type
@@ -1296,7 +1255,7 @@ components:
           - threshold
     JsonlCompaction:
       title: JsonlCompaction
-      description: Automatic compaction succeeded.
+      description: 'Headless event: automatic compaction succeeded.'
       type: object
       required:
       - type
@@ -1318,7 +1277,7 @@ components:
           - threshold
     JsonlCompactionFailed:
       title: JsonlCompactionFailed
-      description: Automatic compaction did not work.
+      description: 'Headless event: automatic compaction failed.'
       type: object
       required:
       - type
@@ -1330,7 +1289,7 @@ components:
           type: string
     JsonlRetry:
       title: JsonlRetry
-      description: A failed model call is tried again.
+      description: 'Headless event: a failed model call is retried.'
       type: object
       required:
       - type
@@ -1353,7 +1312,7 @@ components:
           type: integer
     JsonlResult:
       title: JsonlResult
-      description: Last event; the run finished.
+      description: 'Headless event: last event, the run finished.'
       type: object
       required:
       - type
@@ -1389,7 +1348,7 @@ components:
           additionalProperties: true
     WebEvent:
       title: WebEvent
-      description: A browser stream event (one line per event).
+      description: A browser stream event.
       type: object
       properties:
         type:
