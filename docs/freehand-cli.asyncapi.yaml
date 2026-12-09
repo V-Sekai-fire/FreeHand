@@ -1,0 +1,1453 @@
+version: 3.1.0
+info:
+  title: FreeHand CLI
+  description: 'The FreeHand CLI as an AsyncAPI 3.1 document. FreeHand is an agent harness that leaves the decisions to the model, including what stays in its context. It exposes three wire protocols, each a channel: a headless JSONL event stream on stdout (freehand -p TASK --json), the Agent Client Protocol v1 (ACP v1) over stdio (freehand acp), and the browser session stream (freehand web on 127.0.0.1). The subcommands are operations on the cli channel (stdout/stderr/exit code).
+
+    '
+  version: 0.1.4
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+servers:
+  stdio:
+    protocol: stdio
+  acp_stdio:
+    protocol: stdio
+  web:
+    protocol: http
+    url: http://127.0.0.1:{PORT}/
+    variables:
+      PORT:
+        default: '8080'
+        description: Any free one; printed at startup for freehand web.
+channels:
+  cli:
+    description: 'The subcommands and their results on the process stdout/stderr/exit code. One operation per subcommand.
+
+      '
+    protocol: stdio
+    server: stdio
+  jsonl:
+    description: 'The headless event stream. freehand -p TASK --json (and -p -c, -p --resume ID) emits one JSON object per line on stdout; stderr carries activity. stdout is reserved for the events.
+
+      '
+    protocol: stdio
+    server: stdio
+  acp:
+    description: 'ACP v1 over newline-delimited JSON-RPC on stdin/stdout of the freehand acp process. The server is FreeHand; stdout is reserved for the protocol and diagnostics go to stderr.
+
+      '
+    protocol: stdio
+    server: acp_stdio
+  web:
+    description: 'The browser session stream. freehand web opens http://127.0.0.1:<port>/; it answers only requests that carry the token printed at startup (kept in a cookie).
+
+      '
+    protocol: http
+    server: web
+tags:
+  cli:
+    description: CLI subcommands.
+  headless:
+    description: Headless JSONL event stream.
+  acp:
+    description: ACP v1 (stdio JSON-RPC).
+  web:
+    description: Browser session stream.
+operations:
+  run:
+    summary: Interactive session (default) or headless run.
+    description: 'freehand (interactive) or freehand -p TASK (headless). -c / --resume continue the last or named session. --model, --effort, --provider, --api-base, --api-key-env, --fork. Headless: activity on stderr, the final summary on stdout; with --json, one JSON event per line on stdout (see the jsonl channel).
+
+      '
+    operationId: run
+    channel: cli
+    tags:
+    - cli
+    input:
+      channel: cli
+      messages:
+        RunCommand:
+          schema: components.schemas.RunCommand
+    output:
+      channel: cli
+      messages:
+        RunOutput:
+          schema: components.schemas.RunOutput
+  login:
+    summary: Sign in or save an API key.
+    description: 'freehand login [SERVICE] [--key-env NAME] [--default] [--region R] [--resource R] [--deployment D] [--project P] [--new-account] [--port N] [--no-browser]. SERVICE: chatgpt, claude, copilot, or a key service. A key is typed unseen and saved in ~/.freehand/auth.json.
+
+      '
+    operationId: login
+    channel: cli
+    tags:
+    - cli
+    input:
+      channel: cli
+      messages:
+        LoginCommand:
+          schema: components.schemas.LoginCommand
+    output:
+      channel: cli
+      messages:
+        CliOutput:
+          schema: components.schemas.CliOutput
+  logout:
+    summary: Remove a sign-in or a saved key.
+    description: freehand logout [SERVICE] [--key-env NAME]. Asks which when there are several.
+    operationId: logout
+    channel: cli
+    tags:
+    - cli
+    input:
+      channel: cli
+      messages:
+        LogoutCommand:
+          schema: components.schemas.LogoutCommand
+    output:
+      channel: cli
+      messages:
+        CliOutput:
+          schema: components.schemas.CliOutput
+  status:
+    summary: Show the sign-in and which API keys are there.
+    description: freehand status.
+    operationId: status
+    channel: cli
+    tags:
+    - cli
+    input:
+      channel: cli
+      messages:
+        CliNoArgs:
+          schema: components.schemas.CliNoArgs
+    output:
+      channel: cli
+      messages:
+        CliOutput:
+          schema: components.schemas.CliOutput
+  check:
+    summary: Run a few small live requests that confirm the sign-in works.
+    description: freehand check.
+    operationId: check
+    channel: cli
+    tags:
+    - cli
+    input:
+      channel: cli
+      messages:
+        CliNoArgs:
+          schema: components.schemas.CliNoArgs
+    output:
+      channel: cli
+      messages:
+        CliOutput:
+          schema: components.schemas.CliOutput
+  models:
+    summary: List the models that can be used.
+    description: 'freehand models [--provider P] [--sync] [--catalog-url URL]. --sync refreshes the catalog; --provider lists a different provider''s models.
+
+      '
+    operationId: models
+    channel: cli
+    tags:
+    - cli
+    input:
+      channel: cli
+      messages:
+        ModelsCommand:
+          schema: components.schemas.ModelsCommand
+    output:
+      channel: cli
+      messages:
+        CliOutput:
+          schema: components.schemas.CliOutput
+  skills:
+    summary: List the skills a session here is told about.
+    description: freehand skills.
+    operationId: skills
+    channel: cli
+    tags:
+    - cli
+    input:
+      channel: cli
+      messages:
+        CliNoArgs:
+          schema: components.schemas.CliNoArgs
+    output:
+      channel: cli
+      messages:
+        CliOutput:
+          schema: components.schemas.CliOutput
+  sessions:
+    summary: List, export, or remove sessions.
+    description: 'freehand sessions [list] [--all] [--limit N]; sessions export ID [--html] [-o PATH] (a web page or Markdown); sessions rm ID [--yes] (to ~/.freehand/trash/).
+
+      '
+    operationId: sessions
+    channel: cli
+    tags:
+    - cli
+    input:
+      channel: cli
+      messages:
+        SessionsCommand:
+          schema: components.schemas.SessionsCommand
+    output:
+      channel: cli
+      messages:
+        CliOutput:
+          schema: components.schemas.CliOutput
+  trace:
+    summary: Replay a session's model requests.
+    description: 'freehand trace ID [--request N] [--verify] [-o PATH]. --request prints the Nth request exactly as sent (JSON); --verify rebuilds every request and checks its sha256 hash.
+
+      '
+    operationId: trace
+    channel: cli
+    tags:
+    - cli
+    input:
+      channel: cli
+      messages:
+        TraceCommand:
+          schema: components.schemas.TraceCommand
+    output:
+      channel: cli
+      messages:
+        CliOutput:
+          schema: components.schemas.CliOutput
+  mcp:
+    summary: Manage MCP servers.
+    description: 'freehand mcp [subcommand]. Subcommands: list, add (SERVER [--url URL] [--header N=v] [--env N=v] [--persistent] [--] COMMAND...), remove SERVER, tools SERVER [TOOL] [--json], call SERVER TOOL [ARGUMENTS], login SERVER [--no-browser] [--client-id ID] [--client-secret S] [--scope S] [--wait N], logout SERVER.
+
+      '
+    operationId: mcp
+    channel: cli
+    tags:
+    - cli
+    input:
+      channel: cli
+      messages:
+        McpCommand:
+          schema: components.schemas.McpCommand
+    output:
+      channel: cli
+      messages:
+        CliOutput:
+          schema: components.schemas.CliOutput
+  stats:
+    summary: Token use over the last 7 days.
+    description: freehand stats. Next to Codex and Claude Code, from their local logs.
+    operationId: stats
+    channel: cli
+    tags:
+    - cli
+    input:
+      channel: cli
+      messages:
+        CliNoArgs:
+          schema: components.schemas.CliNoArgs
+    output:
+      channel: cli
+      messages:
+        CliOutput:
+          schema: components.schemas.CliOutput
+  gc:
+    summary: Reclaim disk space under ~/.freehand.
+    description: freehand gc [--days N] [--dry-run].
+    operationId: gc
+    channel: cli
+    tags:
+    - cli
+    input:
+      channel: cli
+      messages:
+        GcCommand:
+          schema: components.schemas.GcCommand
+    output:
+      channel: cli
+      messages:
+        CliOutput:
+          schema: components.schemas.CliOutput
+  update:
+    summary: Upgrade with whichever tool installed Freehand.
+    description: freehand update.
+    operationId: update
+    channel: cli
+    tags:
+    - cli
+    input:
+      channel: cli
+      messages:
+        CliNoArgs:
+          schema: components.schemas.CliNoArgs
+    output:
+      channel: cli
+      messages:
+        CliOutput:
+          schema: components.schemas.CliOutput
+  doctor:
+    summary: Offline environment and security self-check.
+    description: freehand doctor (no API calls).
+    operationId: doctor
+    channel: cli
+    tags:
+    - cli
+    input:
+      channel: cli
+      messages:
+        CliNoArgs:
+          schema: components.schemas.CliNoArgs
+    output:
+      channel: cli
+      messages:
+        CliOutput:
+          schema: components.schemas.CliOutput
+  acp:
+    summary: ACP v1 agent over stdio for editors and other clients.
+    description: 'freehand acp [overrides]. Launches a process that speaks ACP v1 (JSON-RPC over stdin/stdout). Model/mode selectors are not exposed in this version. See docs/acp.md.
+
+      '
+    operationId: acp
+    channel: cli
+    tags:
+    - cli
+    - acp
+    input:
+      channel: cli
+      messages:
+        AcpCommand:
+          schema: components.schemas.AcpCommand
+    output:
+      channel: cli
+      messages:
+        CliOutput:
+          schema: components.schemas.CliOutput
+  web:
+    summary: The same sessions in a browser window.
+    description: 'freehand web [--no-open] [--port N]. Opens http://127.0.0.1:<port>/; Ctrl-C stops it. --no-open prints the link instead of opening a browser. The same sessions continue in the terminal and vice versa.
+
+      '
+    operationId: web
+    channel: cli
+    tags:
+    - cli
+    - web
+    input:
+      channel: cli
+      messages:
+        WebCommand:
+          schema: components.schemas.WebCommand
+    output:
+      channel: cli
+      messages:
+        CliOutput:
+          schema: components.schemas.CliOutput
+  runHeadless:
+    summary: Headless run; emit the JSONL event stream.
+    description: 'The operation that drives the jsonl channel. freehand -p TASK (or -p -, -p with -c or --resume ID) sends the task; with --json, the stream of JSONL events follows on stdout (see channels.jsonl). Activity is on stderr. Exit: 0 done, 1 error/usage limit, 2 could not start, 130 interrupted.
+
+      '
+    operationId: runHeadless
+    channel: jsonl
+    tags:
+    - headless
+    input:
+      channel: jsonl
+      messages:
+        HeadlessCommand:
+          schema: components.schemas.HeadlessCommand
+    output:
+      channel: jsonl
+      messages:
+        JsonlEvent:
+          schema: components.schemas.JsonlEvent
+  initialize:
+    summary: Initialize the ACP connection.
+    description: 'First method on an ACP connection. Requires protocolVersion (positive integer) and clientCapabilities (object). Returns agentInfo, agentCapabilities, mcpCapabilities, authMethods.
+
+      '
+    operationId: initialize
+    channel: acp
+    tags:
+    - acp
+    input:
+      channel: acp
+      messages:
+        AcpRequestInitialize:
+          schema: components.schemas.AcpRequest
+          parameterDefinitions:
+            protocolVersion: components.parameters.ProtocolVersion
+            clientCapabilities: components.parameters.ClientCapabilities
+    output:
+      channel: acp
+      messages:
+        AcpResponseInitialize:
+          schema: components.schemas.AcpResponseInitialize
+  sessionNew:
+    summary: 'session/new: open a new session.'
+    description: 'Params: cwd (existing absolute directory), optional mcpServers. Creates a session directory and returns {sessionId}.
+
+      '
+    operationId: sessionNew
+    channel: acp
+    tags:
+    - acp
+    input:
+      channel: acp
+      messages:
+        AcpRequestSessionNew:
+          schema: components.schemas.AcpRequest
+          parameterDefinitions:
+            protocolVersion: components.parameters.ProtocolVersion
+            cwd: components.parameters.Cwd
+            mcpServers: components.parameters.McpServers
+    output:
+      channel: acp
+      messages:
+        AcpResponseSessionNew:
+          schema: components.schemas.AcpResponseSessionNew
+  sessionLoad:
+    summary: 'session/load: load an existing session.'
+    description: 'Params: cwd, sessionId (the saved session id, must match cwd). Replays the session history as session/update notifications.
+
+      '
+    operationId: sessionLoad
+    channel: acp
+    tags:
+    - acp
+    input:
+      channel: acp
+      messages:
+        AcpRequestSessionLoad:
+          schema: components.schemas.AcpRequest
+          parameterDefinitions:
+            protocolVersion: components.parameters.ProtocolVersion
+            cwd: components.parameters.Cwd
+            sessionId: components.parameters.SessionId
+    output:
+      channel: acp
+      messages:
+        AcpNotification:
+          schema: components.schemas.AcpNotification
+  sessionPrompt:
+    summary: 'session/prompt: send a user prompt.'
+    description: 'Params: sessionId, prompt (list of content blocks: text, image, resource_link, resource). Returns when the turn ends: {stopReason: end_turn | cancelled | refusal | max_turn_requests | max_tokens}. While running, the server emits session/update notifications.
+
+      '
+    operationId: sessionPrompt
+    channel: acp
+    tags:
+    - acp
+    input:
+      channel: acp
+      messages:
+        AcpRequestSessionPrompt:
+          schema: components.schemas.AcpRequest
+          parameterDefinitions:
+            protocolVersion: components.parameters.ProtocolVersion
+            sessionId: components.parameters.SessionId
+            prompt: components.parameters.Prompt
+    output:
+      channel: acp
+      messages:
+        AcpResponseSessionPrompt:
+          schema: components.schemas.AcpResponseSessionPrompt
+  sessionCancel:
+    summary: 'session/cancel: cancel a running prompt.'
+    description: 'Params: sessionId. Stops the model call and the running command. The model keeps what it had written.
+
+      '
+    operationId: sessionCancel
+    channel: acp
+    tags:
+    - acp
+    input:
+      channel: acp
+      messages:
+        AcpRequestSessionCancel:
+          schema: components.schemas.AcpRequest
+          parameterDefinitions:
+            protocolVersion: components.parameters.ProtocolVersion
+            sessionId: components.parameters.SessionId
+    output:
+      channel: acp
+      messages:
+        AcpResponseEmpty:
+          schema: components.schemas.AcpResponseEmpty
+components:
+  parameters:
+    ProtocolVersion:
+      name: protocolVersion
+      schema:
+        type: integer
+        minimum: 1
+    clientCapabilities:
+      name: clientCapabilities
+      description: Must be an object.
+      schema:
+        type: object
+        minProperties: 0
+    cwd:
+      name: cwd
+      description: An existing absolute directory.
+      schema:
+        type: string
+        pattern: ^/.+
+    sessionId:
+      name: sessionId
+      description: Session id ([A-Za-z0-9][A-Za-z0-9_.-]*).
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9][A-Za-z0-9_.-]*$
+    prompt:
+      name: prompt
+      description: 'A nonempty list of content blocks. Each block is an object with type text, resource_link, image, or resource.
+
+        '
+      schema:
+        $ref: '#/components/schemas/AcpPrompt'
+  schemas:
+    RunCommand:
+      title: RunCommand
+      description: Arguments for freehand (interactive or -p headless).
+      type: object
+      properties:
+        task:
+          type: string
+          description: For -p TASK. '-' reads from stdin.
+        json:
+          type: boolean
+          description: 'Headless: emit one JSON event per line on stdout.'
+        continue:
+          type: boolean
+          description: '-c: send TASK as the next message of the last session.'
+        resume:
+          type: string
+          description: '--resume ID: a named session.'
+        fork:
+          type: boolean
+          description: '--fork: start a copy of the session.'
+        model:
+          type: string
+          description: '--model: model for this session.'
+        effort:
+          type: string
+          enum:
+          - none
+          - low
+          - medium
+          - high
+          - xhigh
+          - max
+        provider:
+          type: string
+          description: anthropic, openai-chat, openai-responses, ...
+        apiBase:
+          type: string
+          description: API base URL for --provider openai-chat.
+        apiKeyEnv:
+          type: string
+          description: Environment variable that holds the API key.
+    RunOutput:
+      title: RunOutput
+      description: 'Result of the run: stdout (summary or JSONL), stderr, exit.'
+      type: object
+      properties:
+        stdout:
+          type: string
+          description: Final summary (headless) or the JSONL events (with --json).
+        stderr:
+          type: string
+          description: Activity for headless runs.
+        exitCode:
+          type: integer
+          description: 0 done, 1 error/usage limit, 2 could not start, 130 interrupted.
+        exitCodeMeaning:
+          type: string
+          enum:
+          - done
+          - error
+          - couldNotStart
+          - interrupted
+    CliNoArgs:
+      title: CliNoArgs
+      type: object
+      additionalProperties: false
+    CliOutput:
+      title: CliOutput
+      description: The result of a CLI subcommand.
+      type: object
+      properties:
+        stdout:
+          type: string
+        stderr:
+          type: string
+        exitCode:
+          type: integer
+          description: 0 success, 1 failure.
+      required:
+      - exitCode
+    LoginCommand:
+      title: LoginCommand
+      type: object
+      properties:
+        service:
+          type: string
+          description: chatgpt, claude, copilot, or a key service (default chatgpt).
+          default: chatgpt
+        keyEnv:
+          type: string
+          description: Save the key under this variable's name.
+        default:
+          type: boolean
+        region:
+          type: string
+        resource:
+          type: string
+        deployment:
+          type: string
+        project:
+          type: string
+        newAccount:
+          type: boolean
+        port:
+          type: integer
+          default: 1455
+        noBrowser:
+          type: boolean
+    LogoutCommand:
+      title: LogoutCommand
+      type: object
+      properties:
+        service:
+          type: string
+        keyEnv:
+          type: string
+    ModelsCommand:
+      title: ModelsCommand
+      type: object
+      properties:
+        provider:
+          type: string
+        sync:
+          type: boolean
+        catalogUrl:
+          type: string
+    SessionsCommand:
+      title: SessionsCommand
+      description: Sessions subcommand with action list/export/rm.
+      type: object
+      properties:
+        action:
+          type: string
+          enum:
+          - list
+          - export
+          - rm
+          default: list
+        id:
+          type: string
+          description: Session ID (unique prefix enough); export/rm.
+        all:
+          type: boolean
+          description: List sessions from every directory.
+        limit:
+          type: integer
+          default: 30
+        output:
+          type: string
+          description: 'export: write to this file (instead of stdout).'
+        html:
+          type: boolean
+          description: 'export: a self-contained web page.'
+        'true':
+          type: boolean
+          description: 'rm: do not ask.'
+    McpCommand:
+      title: McpCommand
+      description: MCP subcommand (list, add, remove, tools, call, login, logout).
+      type: object
+      properties:
+        subcommand:
+          type: string
+          enum:
+          - list
+          - add
+          - remove
+          - tools
+          - call
+          - login
+          - logout
+        server:
+          type: string
+          description: Server NAME.
+        url:
+          type: string
+          description: A server reached over HTTP.
+        header:
+          type: array
+          items:
+            type: string
+            pattern: ^NAME=.+$
+        env:
+          type: array
+          items:
+            type: string
+            pattern: ^NAME=.+$
+        persistent:
+          type: boolean
+        argv:
+          type: array
+          items:
+            type: string
+          description: The command that starts the server (after --).
+        tool:
+          type: string
+          description: 'tools / call: a server tool name.'
+        jsonTools:
+          type: boolean
+        callArgs:
+          type: string
+          description: 'call: JSON arguments (default {}).'
+        noBrowser:
+          type: boolean
+        clientId:
+          type: string
+        clientSecret:
+          type: string
+        scope:
+          type: string
+        wait:
+          type: number
+          default: 600
+    TraceCommand:
+      title: TraceCommand
+      type: object
+      properties:
+        id:
+          type: string
+        request:
+          type: integer
+          description: Print request N exactly as sent.
+        verify:
+          type: boolean
+        output:
+          type: string
+          description: '--request: write to this file.'
+    GcCommand:
+      title: GcCommand
+      type: object
+      properties:
+        days:
+          type: integer
+          default: 30
+        dryRun:
+          type: boolean
+    AcpCommand:
+      title: AcpCommand
+      description: Command-line arguments for freehand acp (provider/model overrides).
+      type: object
+      properties:
+        provider:
+          type: string
+        model:
+          type: string
+        apiBase:
+          type: string
+        apiKeyEnv:
+          type: string
+    WebCommand:
+      title: WebCommand
+      type: object
+      properties:
+        noOpen:
+          type: boolean
+        port:
+          type: integer
+          default: 0
+          description: Any free one (default any free one).
+    HeadlessCommand:
+      title: HeadlessCommand
+      description: Input to the headless JSONL run (a subset of RunCommand).
+      type: object
+      properties:
+        task:
+          type: string
+          description: TASK, or '-' to read stdin.
+        continue:
+          type: boolean
+        resume:
+          type: string
+        model:
+          type: string
+        effort:
+          type: string
+          enum:
+          - none
+          - low
+          - medium
+          - high
+          - xhigh
+          - max
+        provider:
+          type: string
+        apiBase:
+          type: string
+        apiKeyEnv:
+          type: string
+    AcpRequest:
+      title: AcpRequest
+      description: An ACP JSON-RPC 2.0 request.
+      type: object
+      required:
+      - jsonrpc
+      - method
+      - params
+      properties:
+        jsonrpc:
+          const: '2.0'
+        id:
+          description: Request id (string or integer); absent on notifications.
+          type:
+          - string
+          - integer
+          - 'null'
+        method:
+          type: string
+          enum:
+          - initialize
+          - session/new
+          - session/load
+          - session/prompt
+          - session/cancel
+        params:
+          type: object
+    AcpResponseInitialize:
+      title: AcpResponseInitialize
+      type: object
+      properties:
+        jsonrpc:
+          const: '2.0'
+        id:
+          type:
+          - string
+          - integer
+          - 'null'
+        result:
+          $ref: '#/components/schemas/AcpInitializeResult'
+        error:
+          $ref: '#/components/schemas/AcpError'
+    AcpResponseSessionNew:
+      title: AcpResponseSessionNew
+      type: object
+      properties:
+        jsonrpc:
+          const: '2.0'
+        id:
+          type:
+          - string
+          - integer
+          - 'null'
+        result:
+          type: object
+          properties:
+            sessionId:
+              type: string
+        error:
+          $ref: '#/components/schemas/AcpError'
+    AcpResponseSessionPrompt:
+      title: AcpResponseSessionPrompt
+      description: The result when a prompt completes or errors.
+      type: object
+      properties:
+        jsonrpc:
+          const: '2.0'
+        id:
+          type:
+          - string
+          - integer
+          - 'null'
+        result:
+          type: object
+          properties:
+            stopReason:
+              type: string
+              enum:
+              - end_turn
+              - cancelled
+              - refusal
+              - max_turn_requests
+              - max_tokens
+        error:
+          $ref: '#/components/schemas/AcpError'
+    AcpResponseEmpty:
+      title: AcpResponseEmpty
+      description: An empty result (cancel).
+      type: object
+      properties:
+        jsonrpc:
+          const: '2.0'
+        id:
+          type:
+          - string
+          - integer
+          - 'null'
+        result:
+          type: object
+    AcpResponseEmptyResult:
+      title: AcpResponseEmpty
+      type: object
+      additionalProperties: false
+    AcpNotification:
+      title: AcpNotification
+      description: A server-sent ACP notification (session/update).
+      type: object
+      properties:
+        jsonrpc:
+          const: '2.0'
+        id:
+          const: null
+        method:
+          const: session/update
+        params:
+          $ref: '#/components/schemas/AcpSessionUpdateParams'
+    AcpError:
+      title: AcpError
+      description: An ACP error (RFC 2044 codes).
+      type: object
+      properties:
+        code:
+          type: integer
+        message:
+          type: string
+      required:
+      - code
+      - message
+    AcpPrompt:
+      title: AcpPrompt
+      description: A list of content blocks for session/prompt.
+      type: array
+      items:
+        oneOf:
+        - $ref: '#/components/schemas/AcpTextBlock'
+        - $ref: '#/components/schemas/AcpResourceLinkBlock'
+        - $ref: '#/components/schemas/AcpImageBlock'
+        - $ref: '#/components/schemas/AcpResourceBlock'
+    AcpTextBlock:
+      title: AcpTextBlock
+      type: object
+      required:
+      - type
+      - text
+      properties:
+        type:
+          const: text
+        text:
+          type: string
+    AcpResourceLinkBlock:
+      title: AcpResourceLinkBlock
+      type: object
+      required:
+      - type
+      - name
+      - uri
+      properties:
+        type:
+          const: resource_link
+        name:
+          type: string
+        uri:
+          type: string
+        title:
+          type: string
+    AcpImageBlock:
+      title: AcpImageBlock
+      description: An embedded image (base64 in dataUrl) or a resource.
+      type: object
+      required:
+      - type
+      properties:
+        type:
+          const: image
+        data:
+          type: string
+        mimeType:
+          type: string
+        name:
+          type: string
+        resource:
+          $ref: '#/components/schemas/AcpResourceBlock'
+    AcpResourceBlock:
+      title: AcpResourceBlock
+      type: object
+      required:
+      - type
+      properties:
+        type:
+          const: resource
+        name:
+          type: string
+        uri:
+          type: string
+        text:
+          type: string
+        mimeType:
+          type: string
+        data:
+          type: string
+    AcpInitializeResult:
+      title: AcpInitializeResult
+      type: object
+      properties:
+        protocolVersion:
+          const: 1
+        agentInfo:
+          type: object
+          properties:
+            name:
+              const: freehand
+            version:
+              type: string
+        agentCapabilities:
+          type: object
+          properties:
+            loadSession:
+              const: true
+            promptCapabilities:
+              type: object
+              properties:
+                image:
+                  const: true
+                embeddedContext:
+                  const: true
+            mcpCapabilities:
+              type: object
+          required:
+          - loadSession
+          - promptCapabilities
+          - mcpCapabilities
+        mcpServers:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              url:
+                type: string
+              auth:
+                type: string
+        authMethods:
+          type: array
+          items:
+            type: object
+    AcpSessionUpdateParams:
+      title: AcpSessionUpdateParams
+      description: 'params for session/update notifications. One of sessionUpdate, sessionUpdate tool_call (with toolCallId), tool_call_update.
+
+        '
+      type: object
+      oneOf:
+      - $ref: '#/components/schemas/AcpSessionUpdateChunk'
+      - $ref: '#/components/schemas/AcpToolCall'
+      - $ref: '#/components/schemas/AcpToolCallUpdate'
+    AcpSessionUpdateChunk:
+      title: AcpSessionUpdateChunk
+      description: agent_message_chunk / agent_thought_chunk / agent_message.
+      type: object
+      properties:
+        sessionId:
+          type: string
+        sessionUpdate:
+          const: sessionUpdate
+        sessionUpdateChunk:
+          $ref: '#/components/schemas/AcpSessionUpdateChunkContent'
+    AcpSessionUpdateChunkContent:
+      title: AcpSessionUpdateChunkContent
+      type: object
+      properties:
+        sessionUpdate:
+          enum:
+          - agent_message_chunk
+          - agent_thought_chunk
+          - agent_message
+        content:
+          type: array
+          items:
+            type: object
+            properties:
+              type:
+                const: text
+              text:
+                type: string
+    AcpToolCall:
+      title: AcpToolCall
+      description: A tool_call notification (kind execute/other, status in_progress).
+      type: object
+      properties:
+        sessionId:
+          type: string
+        sessionUpdate:
+          const: tool_call
+        toolCallId:
+          type: string
+        title:
+          type: string
+        kind:
+          enum:
+          - execute
+          - other
+        status:
+          enum:
+          - in_progress
+          - completed
+          - failed
+        rawInput:
+          type: object
+        statusDetails:
+          type: string
+        error:
+          type: string
+        toolOutput:
+          type: array
+          items:
+            type: object
+    AcpToolCallUpdate:
+      title: AcpToolCallUpdate
+      description: tool_call_update notifications while a tool runs or ends.
+      type: object
+      properties:
+        sessionId:
+          type: string
+        sessionUpdate:
+          const: tool_call_update
+        toolCallId:
+          type: string
+        status:
+          enum:
+          - in_progress
+          - completed
+          - failed
+        output:
+          type: array
+          items:
+            type: object
+            properties:
+              type:
+                const: content
+              content:
+                type: object
+                properties:
+                  type:
+                    const: text
+                  text:
+                    type: string
+        title:
+          type: string
+    JsonlEvent:
+      title: JsonlEvent
+      description: One line of the headless -p --json stream.
+      type: object
+      required:
+      - type
+      oneOf:
+      - $ref: '#/components/schemas/JsonlSession'
+      - $ref: '#/components/schemas/JsonlModelCall'
+      - $ref: '#/components/schemas/JsonlText'
+      - $ref: '#/components/schemas/JsonlReasoning'
+      - $ref: '#/components/schemas/JsonlToolStart'
+      - $ref: '#/components/schemas/JsonlToolEnd'
+      - $ref: '#/components/schemas/JsonlContextEdit'
+      - $ref: '#/components/schemas/JsonlCompactionStart'
+      - $ref: '#/components/schemas/JsonlCompaction'
+      - $ref: '#/components/schemas/JsonlCompactionFailed'
+      - $ref: '#/components/schemas/JsonlRetry'
+      - $ref: '#/components/schemas/JsonlResult'
+    JsonlSession:
+      title: JsonlSession
+      description: First event.
+      type: object
+      required:
+      - type
+      - schema
+      - id
+      - path
+      - version
+      - resumed
+      properties:
+        type:
+          const: session
+        schema:
+          const: 1
+        id:
+          type: string
+        path:
+          type: string
+        version:
+          type: string
+        resumed:
+          type: boolean
+    JsonlModelCall:
+      title: JsonlModelCall
+      description: Before each request to the model.
+      type: object
+      required:
+      - type
+      - turn
+      properties:
+        type:
+          const: model_call
+        turn:
+          type: integer
+    JsonlText:
+      title: JsonlText
+      description: The reply streams as delta text.
+      type: object
+      required:
+      - type
+      - delta
+      properties:
+        type:
+          const: text
+        delta:
+          type: string
+    JsonlReasoning:
+      title: JsonlReasoning
+      description: A reasoning summary streams as delta.
+      type: object
+      required:
+      - type
+      - delta
+      properties:
+        type:
+          const: reasoning
+        delta:
+          type: string
+    JsonlToolStart:
+      title: JsonlToolStart
+      description: Before a tool runs.
+      type: object
+      required:
+      - type
+      - name
+      - args
+      properties:
+        type:
+          const: tool_start
+        name:
+          type: string
+        args:
+          type: object
+    JsonlToolEnd:
+      title: JsonlToolEnd
+      description: After a tool runs.
+      type: object
+      required:
+      - type
+      - name
+      - result
+      properties:
+        type:
+          const: tool_end
+        name:
+          type: string
+        result:
+          type: string
+    JsonlContextEdit:
+      title: JsonlContextEdit
+      description: 'The model (or you) edited the transcript. Counts before and after; when the edit happens.
+
+        '
+      type: object
+      required:
+      - type
+      - before
+      - after
+      - when
+      properties:
+        type:
+          const: context_edit
+        before:
+          type: integer
+          description: Tokens before the edit.
+        after:
+          type: integer
+          description: Tokens after the edit.
+        when:
+          type: string
+    JsonlCompactionStart:
+      title: JsonlCompactionStart
+      description: Optional automatic compaction, just started.
+      type: object
+      required:
+      - type
+      - tokensBefore
+      properties:
+        type:
+          const: compaction_start
+        tokensBefore:
+          type: integer
+        reason:
+          enum:
+          - overflow
+          - threshold
+    JsonlCompaction:
+      title: JsonlCompaction
+      description: Automatic compaction succeeded.
+      type: object
+      required:
+      - type
+      - tokensBefore
+      - estimatedTokensAfter
+      properties:
+        type:
+          const: compaction
+        tokensBefore:
+          type: integer
+        estimatedTokensAfter:
+          type: integer
+        archive:
+          type: string
+          description: Path to the archive.
+        reason:
+          enum:
+          - overflow
+          - threshold
+    JsonlCompactionFailed:
+      title: JsonlCompactionFailed
+      description: Automatic compaction did not work.
+      type: object
+      required:
+      - type
+      - error
+      properties:
+        type:
+          const: compaction_failed
+        error:
+          type: string
+    JsonlRetry:
+      title: JsonlRetry
+      description: A failed model call is tried again.
+      type: object
+      required:
+      - type
+      - reason
+      - status
+      - waitS
+      - attempt
+      properties:
+        type:
+          const: retry
+        reason:
+          type: string
+        status:
+          type:
+          - string
+          - 'null'
+        waitS:
+          type: number
+        attempt:
+          type: integer
+    JsonlResult:
+      title: JsonlResult
+      description: Last event; the run finished.
+      type: object
+      required:
+      - type
+      - status
+      - summary
+      - session
+      - model
+      - usage
+      properties:
+        type:
+          const: result
+        status:
+          enum:
+          - done
+          - error
+          - couldNotStart
+          - interrupted
+        summary:
+          type: string
+        session:
+          type: string
+        model:
+          type: string
+        usage:
+          type: object
+          properties:
+            inputTokens:
+              type: integer
+            outputTokens:
+              type: integer
+            totalTokens:
+              type: integer
+          additionalProperties: true
+    WebEvent:
+      title: WebEvent
+      description: A browser stream event (one line per event).
+      type: object
+      properties:
+        type:
+          type: string
+        text:
+          type: string
+        delta:
+          type: string
+        queued:
+          type: boolean
+        images:
+          type: integer
+        name:
+          type: string
+        args:
+          type: object
+        done:
+          type: boolean
+        ok:
+          type: boolean
+        status:
+          type: string
+        summary:
+          type: string
+        note:
+          type: string
+        files:
+          type: array
+          items:
+            type: string
+        commit:
+          type:
+          - string
+          - 'null'
+        to:
+          type:
+          - string
+          - 'null'
+        at:
+          type:
+          - integer
+          - 'null'
+        suggestion:
+          type: object
+        external:
+          type: object
+        modelCall:
+          type: object
+          properties:
+            turn:
+              type: integer
+        retry:
+          type: object
+          additionalProperties: true
+        state:
+          type: object
+        history:
+          type: array
+        doneTurn:
+          type: boolean
+          description: 'done: true when the turn is over.'
